@@ -3,14 +3,50 @@ use super::gradient::{interpolation_prefix, process_gradient_inner};
 use super::replace::{replace_at_audit, replace_at_transform};
 use super::token::push_next_char;
 
+#[derive(Default)]
+struct Emission {
+    rgb: [u64; 3],
+    range: std::ops::Range<usize>,
+}
+
 pub(super) struct TransformSink {
-    css: String,
+    pub(super) css: String,
+    // Ranges into the append-only output. A gradient rolls back only when
+    // it emitted zero colors, so every cached replacement remains valid.
+    emitted: [Emission; 16],
 }
 
 impl TransformSink {
+    pub(super) fn push_color(&mut self, raw: crate::types::RawColor) {
+        let crate::types::RawColor { r, g, b, alpha } = raw;
+        // Only opaque literals share text. Verify all channel bits on a hit.
+        let rgb = [r.to_bits(), g.to_bits(), b.to_bits()];
+        let slot = alpha.is_none().then(|| {
+            let hash = rgb[0] ^ rgb[1].rotate_left(4) ^ rgb[2].rotate_left(8);
+            &mut self.emitted[(hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 60) as usize]
+        });
+        if let Some(entry) = &slot
+            && !entry.range.is_empty()
+            && entry.rgb == rgb
+        {
+            self.css.extend_from_within(entry.range.clone());
+            return;
+        }
+        let start = self.css.len();
+        let (l, c, h, _) = crate::math::raw_to_oklch(r, g, b, alpha);
+        crate::format::oklch_to_css(l, c, h, alpha, &mut self.css);
+        if let Some(entry) = slot {
+            *entry = Emission {
+                rgb,
+                range: start..self.css.len(),
+            };
+        }
+    }
+
     pub(super) fn with_capacity(capacity: usize) -> Self {
         Self {
             css: String::with_capacity(capacity),
+            emitted: Default::default(),
         }
     }
 }
@@ -66,14 +102,7 @@ impl ScanSink for TransformSink {
         value_context: bool,
         allow_named_colors: bool,
     ) -> Option<usize> {
-        replace_at_transform(
-            bytes,
-            i,
-            stat,
-            &mut self.css,
-            value_context,
-            allow_named_colors,
-        )
+        replace_at_transform(bytes, i, stat, self, value_context, allow_named_colors)
     }
 
     fn handle_gradient(
@@ -87,13 +116,8 @@ impl ScanSink for TransformSink {
         self.css.push_str(&gradient.input[*i..start]);
         let checkpoint = self.css.len();
         self.css.push_str(interpolation_prefix(inner.as_bytes()));
-        let transformed = process_gradient_inner(
-            inner,
-            stat,
-            Some(&mut self.css),
-            start,
-            gradient.ignore_ranges,
-        );
+        let transformed =
+            process_gradient_inner(inner, stat, Some(self), start, gradient.ignore_ranges);
         if transformed == 0 {
             self.css.truncate(checkpoint);
             self.css.push_str(inner);

@@ -33,9 +33,14 @@ pub fn parse_gamut(input: &str) -> Option<Gamut> {
 }
 
 pub fn is_in_gamut(color: Oklch, gamut: Gamut) -> bool {
+    let (l, a, b) = oklch_to_oklab(color);
+    lab_in_gamut(l, a, b, gamut)
+}
+
+fn lab_in_gamut(l: f64, a: f64, b: f64, gamut: Gamut) -> bool {
     let (r, g, b) = match gamut {
-        Gamut::Srgb => oklch_to_linear_srgb(color),
-        Gamut::DisplayP3 => oklch_to_linear_display_p3(color),
+        Gamut::Srgb => math::oklab_to_linear_srgb(l, a, b),
+        Gamut::DisplayP3 => oklab_to_linear_display_p3(l, a, b),
     };
 
     is_unit(r) && is_unit(g) && is_unit(b)
@@ -48,12 +53,14 @@ pub fn find_chroma_max(l: f64, h: f64, gamut: Gamut) -> f64 {
         return 0.0;
     }
     const SCALE: f64 = 100_000.0;
+    // Hue is fixed along the entire chroma ray.
+    let (sin, cos) = h.to_radians().sin_cos();
     let mut low = 0;
     let mut high = 50_000;
     while high - low > 1 {
         let mid = (low + high) / 2;
         let c = f64::from(mid) / SCALE;
-        if is_in_gamut(Oklch { l, c, h }, gamut) {
+        if lab_in_gamut(l, c * cos, c * sin, gamut) {
             low = mid;
         } else {
             high = mid;
@@ -108,17 +115,13 @@ pub fn fit_gamut(source: Oklch, gamut: Gamut) -> ChromaTransform {
 }
 
 pub fn relative_luminance(color: Oklch) -> f64 {
-    let (_, y, _) = oklch_to_xyz(color);
+    let (l, a, b) = oklch_to_oklab(color);
+    let (_, y, _) = oklab_to_xyz(l, a, b);
     y.clamp(0.0, 1.0)
 }
 
-fn oklch_to_linear_srgb(color: Oklch) -> (f64, f64, f64) {
-    let (l, a, b) = oklch_to_oklab(color);
-    math::oklab_to_linear_srgb(l, a, b)
-}
-
-fn oklch_to_linear_display_p3(color: Oklch) -> (f64, f64, f64) {
-    let (x, y, z) = oklch_to_xyz(color);
+fn oklab_to_linear_display_p3(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
+    let (x, y, z) = oklab_to_xyz(l, a, b);
     (
         2.493496911941425 * x - 0.9313836179191239 * y - 0.40271078445071684 * z,
         -0.8294889695615747 * x + 1.7626640603183463 * y + 0.023624685841943577 * z,
@@ -126,15 +129,8 @@ fn oklch_to_linear_display_p3(color: Oklch) -> (f64, f64, f64) {
     )
 }
 
-fn oklch_to_xyz(color: Oklch) -> (f64, f64, f64) {
-    let (ok_l, a, b) = oklch_to_oklab(color);
-    let l_ = ok_l + 0.3963377774 * a + 0.2158037573 * b;
-    let m_ = ok_l - 0.1055613458 * a - 0.0638541728 * b;
-    let s_ = ok_l - 0.0894841775 * a - 1.2914855480 * b;
-
-    let l = l_ * l_ * l_;
-    let m = m_ * m_ * m_;
-    let s = s_ * s_ * s_;
+fn oklab_to_xyz(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
+    let (l, m, s) = math::oklab_to_lms(l, a, b);
 
     (
         1.2268798733741557 * l - 0.5578149965554813 * m + 0.28139105017721583 * s,

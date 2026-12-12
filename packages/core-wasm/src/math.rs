@@ -180,8 +180,7 @@ fn srgb_linear_to_gamma(c: f64) -> f64 {
 
 // ── OKLCH → sRGB (inverse of linear_rgb_to_oklch) ─────────────────────
 
-/// OKLab → linear sRGB (inverse of LMS_TO_OKLAB × cube root × SRGB_TO_LMS).
-pub fn oklab_to_linear_srgb(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
+pub(crate) fn oklab_to_lms(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
     // OKLab → LMS cuberoot (inverse of LMS_TO_OKLAB)
     let l_ = l + 0.3963377774 * a + 0.2158037573 * b;
     let m_ = l - 0.1055613458 * a - 0.0638541728 * b;
@@ -192,6 +191,12 @@ pub fn oklab_to_linear_srgb(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
     let m = m_ * m_ * m_;
     let s = s_ * s_ * s_;
 
+    (l, m, s)
+}
+
+/// OKLab → linear sRGB (inverse of LMS_TO_OKLAB × cube root × SRGB_TO_LMS).
+pub fn oklab_to_linear_srgb(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
+    let (l, m, s) = oklab_to_lms(l, a, b);
     // LMS → sRGB linear (inverse of SRGB_TO_LMS)
     (
         4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,

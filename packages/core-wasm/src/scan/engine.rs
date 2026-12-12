@@ -106,9 +106,10 @@ fn scan_impl<S: ScanSink>(input: &str, mut sink: S) -> ScanResult {
     let len = bytes.len();
     let mut stat = ScanResult::default();
 
-    let ignore_ranges = if bytes
-        .windows(12)
-        .any(|w| w.eq_ignore_ascii_case(b"oklch-ignore"))
+    let ignore_ranges = if bytes.contains(&b'/')
+        && bytes
+            .windows(12)
+            .any(|w| w[0].eq_ignore_ascii_case(&b'o') && w.eq_ignore_ascii_case(b"oklch-ignore"))
     {
         find_ignore_ranges(input)
     } else {

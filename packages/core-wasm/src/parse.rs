@@ -155,13 +155,7 @@ pub fn parse_color_srgb(tokens: &[&str]) -> Option<RawColor> {
 // ─── Named ───
 
 pub fn parse_named(name: &[u8]) -> Option<RawColor> {
-    parse_named_lowered(&name.to_ascii_lowercase())
-}
-
-/// Same as `parse_named` but assumes bytes are already lowercased.
-pub fn parse_named_lowered(name: &[u8]) -> Option<RawColor> {
-    let name_str = std::str::from_utf8(name).ok()?;
-    let [rr, gg, bb] = named::lookup(name_str)?;
+    let [rr, gg, bb] = named::lookup(name)?;
     Some(RawColor {
         r: rr as f64 / 255.0,
         g: gg as f64 / 255.0,
@@ -471,15 +465,14 @@ mod tests {
     }
 
     #[test]
-    fn named_lowered_red() {
-        let p = parse_named_lowered(b"red").unwrap();
+    fn named_mixed_case_red() {
+        let p = parse_named(b"rEd").unwrap();
         approx_delta(p.r, 1.0, 1e-4);
     }
 
     #[test]
-    fn named_lowered_uppercase_still_works() {
-        // parse_named_lowered doesn't lowercase, so "RED" fails
-        assert!(parse_named_lowered(b"RED").is_none());
+    fn named_rejects_non_ascii() {
+        assert!(parse_named(b"r\xffd").is_none());
     }
 
     fn approx_delta(a: f64, b: f64, delta: f64) {

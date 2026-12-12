@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-if (process.argv.length !== 4) throw Error('Provide the 18dff1b build directory and the candidate directory')
+if (process.argv.length !== 4) throw Error('Provide a baseline build directory and the candidate directory')
 const engines = []
 for (const dir of process.argv.slice(2)) {
   const e = await import(pathToFileURL(resolve(dir, 'okcolor_core.js')).href)
@@ -27,9 +27,11 @@ for (let i = 0; i < 10000; i++) {
     alpha = rand(),
     g = i % 2 ? 'srgb' : 'p3'
   for (const name of ['fit_oklch_gamut', 'expand_oklch_chroma']) {
-    const a = JSON.parse(baseline[name](l, c, h, g, alpha)),
+    const raw = baseline[name](l, c, h, g, alpha),
+      a = typeof raw === 'string' ? JSON.parse(raw) : raw,
       b = next[name](l, c, h, g, alpha)
-    for (const [j, k] of ['l', 'c', 'h', 'cMax', 'inGamut', 'neutralSkipped'].entries()) check(+a[k], b[j], name)
+    for (const [j, k] of ['l', 'c', 'h', 'cMax', 'inGamut', 'neutralSkipped'].entries())
+      check(+(ArrayBuffer.isView(a) ? a[j] : a[k]), b[j], name)
   }
   const input = [
     `hsl(${h} ${l * 100}% ${c * 200}% / ${alpha})`,
