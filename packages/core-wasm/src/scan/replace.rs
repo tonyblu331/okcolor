@@ -162,7 +162,7 @@ pub(super) fn replace_at_transform(
         matched.raw.b,
         matched.raw.alpha,
     );
-    oklch_to_css(l, c, h, alpha, out).ok()?;
+    oklch_to_css(l, c, h, alpha, out);
     Some(matched.end)
 }
 

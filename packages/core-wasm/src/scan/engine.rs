@@ -54,9 +54,15 @@ fn has_candidate(bytes: &[u8]) -> bool {
         if NAMES[(hash >> 5 & 255) as usize] & (1 << (hash & 31)) != 0 {
             return true;
         }
-        match bytes.get(i) {
-            Some(b'(') if super::token::func_color_type(bytes, start).is_some() => return true,
-            Some(b'-') if gradient_at(bytes, start).is_some() => return true,
+        // Avoid walking the function registries for modern calls like
+        // oklch() and var(), or ordinary hyphenated CSS identifiers.
+        match (bytes.get(i), bytes[start].to_ascii_lowercase()) {
+            (Some(b'('), b'r' | b'h' | b'c')
+                if super::token::func_color_type(bytes, start).is_some() =>
+            {
+                return true;
+            }
+            (Some(b'-'), b'l' | b'r' | b'c') if gradient_at(bytes, start).is_some() => return true,
             _ => {}
         }
     }
@@ -166,6 +172,18 @@ fn scan_impl<S: ScanSink>(input: &str, mut sink: S) -> ScanResult {
         }
 
         if is_word_boundary(bytes, i) && bytes[i].is_ascii_alphabetic() {
+            if let Some(end) = super::token::plain_ident_end(bytes, i) {
+                if scan_state.value_context
+                    && scan_state.allow_named_colors
+                    && let Some(next) = sink.replace_at(bytes, i, &mut stat, true, true)
+                {
+                    i = next;
+                } else {
+                    sink.push_str(&input[i..end]);
+                    i = end;
+                }
+                continue;
+            }
             if let Some(end) = skip_url_function(bytes, i) {
                 sink.push_str(&input[i..end]);
                 i = end;
@@ -196,7 +214,6 @@ fn scan_impl<S: ScanSink>(input: &str, mut sink: S) -> ScanResult {
                     &mut i,
                     GradientMatch {
                         input,
-                        bytes,
                         name_end,
                         close,
                         ignore_ranges: &ignore_ranges,

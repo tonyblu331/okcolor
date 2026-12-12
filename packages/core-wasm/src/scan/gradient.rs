@@ -2,7 +2,7 @@ use super::ScanResult;
 use super::ignore::ignored_until;
 use super::replace::{replace_at_audit, replace_at_transform};
 use super::token::{
-    is_css_ident_byte, is_word_boundary, keyword_at, push_next_char, skip_modern_function,
+    is_word_boundary, keyword_at, push_next_char, skip_modern_function,
     skip_relative_color_function, skip_url_function, skip_whitespace_and_comments,
     starts_with_ignore_ascii_case,
 };
@@ -30,119 +30,54 @@ pub(super) fn gradient_at(bytes: &[u8], i: usize) -> Option<usize> {
     None
 }
 
-pub(super) fn has_leading_gradient_interpolation(inner: &[u8]) -> bool {
-    let limit = first_top_level_comma(inner).unwrap_or(inner.len());
-    let mut i = 0usize;
-    let mut depth = 0usize;
-
-    while i < limit {
-        if inner[i] == b'"' || inner[i] == b'\'' {
-            let q = inner[i];
-            i += 1;
-            while i < limit {
-                if inner[i] == b'\\' {
-                    i += 2;
-                } else if inner[i] == q {
-                    i += 1;
-                    break;
-                } else {
-                    i += 1;
-                }
-            }
-            continue;
-        }
-
-        if i + 1 < limit && inner[i] == b'/' && inner[i + 1] == b'*' {
-            i += 2;
-            while i + 1 < limit && !(inner[i] == b'*' && inner[i + 1] == b'/') {
-                i += 1;
-            }
-            i = (i + 2).min(limit);
-            continue;
-        }
-
-        if i + 1 < limit && inner[i] == b'/' && inner[i + 1] == b'/' {
-            while i < limit && inner[i] != b'\n' {
-                i += 1;
-            }
-            continue;
-        }
-
-        match inner[i] {
-            b'(' => {
-                depth += 1;
-                i += 1;
-                continue;
-            }
-            b')' => {
-                depth = depth.saturating_sub(1);
-                i += 1;
-                continue;
-            }
-            _ => {}
-        }
-
-        if depth == 0 && keyword_at(inner, i, b"in", limit) {
-            let mut after = i + 2;
-            skip_whitespace_and_comments(inner, &mut after);
-            if after < limit && is_css_ident_byte(inner[after]) {
-                return true;
-            }
-        }
-
-        i += 1;
+/// Interpolation and geometry share one comma-delimited prelude. A first
+/// color stop, in contrast, must be separated from interpolation by a comma.
+pub(super) fn interpolation_prefix(inner: &[u8]) -> &'static str {
+    let mut i = 0;
+    skip_whitespace_and_comments(inner, &mut i);
+    let first = &inner[i..];
+    // A substitution could expand to either geometry or a color stop.
+    if starts_with_ignore_ascii_case(first, b"var(")
+        || starts_with_ignore_ascii_case(first, b"env(")
+    {
+        return "";
     }
+    let geometry = matches!(first.first(), Some(b'0'..=b'9' | b'+' | b'-' | b'.'))
+        || [
+            "to",
+            "from",
+            "at",
+            "circle",
+            "ellipse",
+            "closest-side",
+            "farthest-side",
+            "closest-corner",
+            "farthest-corner",
+            "calc",
+            "min",
+            "max",
+            "clamp",
+        ]
+        .iter()
+        .any(|word| keyword_at(inner, i, word.as_bytes(), inner.len()));
 
-    false
-}
-
-fn first_top_level_comma(bytes: &[u8]) -> Option<usize> {
-    let mut i = 0usize;
-    let mut depth = 0usize;
-
-    while i < bytes.len() {
-        if bytes[i] == b'"' || bytes[i] == b'\'' {
-            let q = bytes[i];
-            i += 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' {
-                    i += 2;
-                } else if bytes[i] == q {
-                    i += 1;
-                    break;
-                } else {
-                    i += 1;
-                }
+    // Existing interpolation may precede or follow the geometry.
+    while i < inner.len() {
+        skip_whitespace_and_comments(inner, &mut i);
+        match inner.get(i) {
+            None | Some(b',') => break,
+            Some(b'(') => {
+                let Some(close) = super::token::find_close_paren(inner, i) else {
+                    return "";
+                };
+                i = close + 1;
             }
-            continue;
+            Some(b'"' | b'\'') => return "",
+            _ if keyword_at(inner, i, b"in", inner.len()) => return "",
+            _ => i += 1,
         }
-
-        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
-            i += 2;
-            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-                i += 1;
-            }
-            i = (i + 2).min(bytes.len());
-            continue;
-        }
-
-        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
-            }
-            continue;
-        }
-
-        match bytes[i] {
-            b'(' => depth += 1,
-            b')' => depth = depth.saturating_sub(1),
-            b',' if depth == 0 => return Some(i),
-            _ => {}
-        }
-        i += 1;
     }
-
-    None
+    if geometry { "in oklch " } else { "in oklch, " }
 }
 
 /// Walk gradient inner content, replacing colours (skip nested modern funcs).
@@ -220,24 +155,13 @@ pub(super) fn process_gradient_inner(
         }
 
         // Check for modern CSS functions (don't recurse into them)
-        if is_word_boundary(bytes, i) {
-            if let Some(end) = skip_url_function(bytes, i) {
-                if let Some(out) = out.as_deref_mut() {
-                    out.push_str(&content[i..end]);
-                }
-                i = end;
-                continue;
-            }
-
-            if let Some(end) = skip_modern_function(bytes, i) {
-                if let Some(out) = out.as_deref_mut() {
-                    out.push_str(&content[i..end]);
-                }
-                i = end;
-                continue;
-            }
-
-            if let Some(end) = skip_relative_color_function(bytes, i) {
+        if (bytes[i] == b'#' || bytes[i].is_ascii_alphabetic()) && is_word_boundary(bytes, i) {
+            if bytes[i] != b'#'
+                && super::token::plain_ident_end(bytes, i).is_none()
+                && let Some(end) = skip_url_function(bytes, i)
+                    .or_else(|| skip_modern_function(bytes, i))
+                    .or_else(|| skip_relative_color_function(bytes, i))
+            {
                 if let Some(out) = out.as_deref_mut() {
                     out.push_str(&content[i..end]);
                 }

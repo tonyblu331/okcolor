@@ -1,5 +1,3 @@
-use std::fmt::Write;
-
 use crate::math;
 
 // ── sRGB → CSS formatters ──────────────────────────────────────────────
@@ -53,35 +51,48 @@ pub fn srgb_to_hwb(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
     }
 }
 
-/// Format OKLCH as CSS `oklch()` functional notation.
-///
-/// Per CSS Color 4 §10.9, achromatic colors (chroma < 0.0002) have a
-/// *powerless* hue component that MUST be clamped to 0.
-pub fn oklch_to_css(
-    l: f64,
-    c: f64,
-    h: f64,
-    alpha: Option<f64>,
-    out: &mut impl Write,
-) -> std::fmt::Result {
-    let l_rounded = (l * 100.0 * 100.0).round() / 100.0;
-    let c_rounded = (c * 100_000.0).round() / 100_000.0;
-    let h_rounded = if c_rounded < 0.0002 {
-        0.0
-    } else {
-        ((h * 100.0).round() / 100.0).rem_euclid(360.0)
-    };
-
-    match alpha {
-        Some(a) => {
-            let a_rounded = (a * 10_000.0).round() / 10_000.0;
-            write!(
-                out,
-                "oklch({l_rounded}% {c_rounded} {h_rounded} / {a_rounded})"
-            )
-        }
-        None => write!(out, "oklch({l_rounded}% {c_rounded} {h_rounded})"),
+// Write a nonnegative, already rounded fixed-point value. The scale is a
+// power of ten. Stop at the last nonzero digit, retaining leading zeros.
+fn decimal(out: &mut String, mut value: u32, mut scale: u32) {
+    let whole = value / scale;
+    if whole >= 100 {
+        out.push((b'0' + (whole / 100) as u8) as char);
     }
+    if whole >= 10 {
+        out.push((b'0' + (whole / 10 % 10) as u8) as char);
+    }
+    out.push((b'0' + (whole % 10) as u8) as char);
+    value %= scale;
+    if value != 0 {
+        out.push('.');
+        while value != 0 {
+            scale /= 10;
+            out.push((b'0' + (value / scale) as u8) as char);
+            value %= scale;
+        }
+    }
+}
+
+/// Append an sRGB-derived OKLCH literal at the existing CSS precision.
+pub fn oklch_to_css(l: f64, c: f64, h: f64, alpha: Option<f64>, out: &mut String) {
+    let lightness = (l * 100.0 * 100.0).round() as u32;
+    let chroma = (c * 100_000.0).round() as u32;
+    let hue = if chroma < 20 {
+        0
+    } else {
+        (h * 100.0).round() as u32 % 36_000
+    };
+    out.push_str("oklch(");
+    decimal(out, lightness, 100);
+    out.push_str("% ");
+    decimal(out, chroma, 100_000);
+    out.push(' ');
+    decimal(out, hue, 100);
+    if let Some(a) = alpha {
+        out.push_str(" / ");
+        decimal(out, (a * 10_000.0).round() as u32, 10_000);
+    }
+    out.push(')');
 }
 
 #[cfg(test)]
@@ -162,23 +173,42 @@ mod tests {
     }
 
     #[test]
+    fn fixed_point_output_matches_the_decimal_grid() {
+        let mut buf = String::new();
+        for (scale, maximum) in [(100, 36_000), (10_000, 10_000), (100_000, 100_000)] {
+            for value in 0..=maximum {
+                buf.clear();
+                decimal(&mut buf, value, scale);
+                assert_eq!(buf, (f64::from(value) / f64::from(scale)).to_string());
+            }
+        }
+    }
+
+    #[test]
+    fn format_hue_wrap_and_low_alpha() {
+        let mut buf = String::new();
+        oklch_to_css(0.001, 0.0002, 359.999, Some(0.0001), &mut buf);
+        assert_eq!(buf, "oklch(0.1% 0.0002 0 / 0.0001)");
+    }
+
+    #[test]
     fn format_opaque() {
         let mut buf = String::new();
-        oklch_to_css(0.5, 0.2, 180.0, None, &mut buf).unwrap();
+        oklch_to_css(0.5, 0.2, 180.0, None, &mut buf);
         assert_eq!(buf, "oklch(50% 0.2 180)");
     }
 
     #[test]
     fn format_with_alpha() {
         let mut buf = String::new();
-        oklch_to_css(0.5, 0.2, 180.0, Some(0.5), &mut buf).unwrap();
+        oklch_to_css(0.5, 0.2, 180.0, Some(0.5), &mut buf);
         assert_eq!(buf, "oklch(50% 0.2 180 / 0.5)");
     }
 
     #[test]
     fn format_achromatic_clamps_hue() {
         let mut buf = String::new();
-        oklch_to_css(0.5, 0.0001, 45.0, None, &mut buf).unwrap();
+        oklch_to_css(0.5, 0.0001, 45.0, None, &mut buf);
         assert_eq!(buf, "oklch(50% 0.0001 0)");
     }
 
@@ -186,14 +216,14 @@ mod tests {
     fn format_rounds_lightness() {
         // 0.12345 → 12.345 → rounds to 12.35
         let mut buf = String::new();
-        oklch_to_css(0.12345, 0.2, 180.0, None, &mut buf).unwrap();
+        oklch_to_css(0.12345, 0.2, 180.0, None, &mut buf);
         assert_eq!(buf, "oklch(12.35% 0.2 180)");
     }
 
     #[test]
     fn format_with_transparent_alpha() {
         let mut buf = String::new();
-        oklch_to_css(1.0, 0.0, 0.0, Some(0.0), &mut buf).unwrap();
+        oklch_to_css(1.0, 0.0, 0.0, Some(0.0), &mut buf);
         assert_eq!(buf, "oklch(100% 0 0 / 0)");
     }
 
@@ -201,7 +231,7 @@ mod tests {
     fn format_alpha_rounding() {
         // 0.123456 → rounds to 0.1235
         let mut buf = String::new();
-        oklch_to_css(0.5, 0.2, 180.0, Some(0.123456), &mut buf).unwrap();
+        oklch_to_css(0.5, 0.2, 180.0, Some(0.123456), &mut buf);
         assert_eq!(buf, "oklch(50% 0.2 180 / 0.1235)");
     }
 }

@@ -51,7 +51,7 @@ pub fn color_to_oklch(input: &str) -> Option<String> {
     let raw = parse::parse_single_color(input.trim())?;
     let (l, c, h, alpha) = math::raw_to_oklch(raw.r, raw.g, raw.b, raw.alpha);
     let mut buf = String::new();
-    format::oklch_to_css(l, c, h, alpha, &mut buf).ok()?;
+    format::oklch_to_css(l, c, h, alpha, &mut buf);
     Some(buf)
 }
 

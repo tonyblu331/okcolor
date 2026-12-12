@@ -1,7 +1,10 @@
 import fs from 'node:fs'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+if (process.argv.length !== 4) throw new Error('Pass two build directories, baseline then candidate')
 const engines = []
 for (const dir of process.argv.slice(2)) {
-  const engine = await import(dir + '/okcolor_core.js')
+  const engine = await import(pathToFileURL(resolve(dir, 'okcolor_core.js')).href)
   const wasm = fs.readFileSync(dir + '/okcolor_core_bg.wasm')
   engine.initSync({ module: wasm })
   console.log(dir, wasm.length)
@@ -22,6 +25,7 @@ colors.push(
   'oklch(0.5 0.1 120)',
 )
 let count = 0,
+  changedSubstitutions = 0,
   fail = 0
 for (const color of colors)
   for (const c of [color, color.toUpperCase()])
@@ -36,14 +40,23 @@ for (const color of colors)
       const input = css.replaceAll('@', c)
       for (const name of ['transform_css', 'audit_css']) {
         let [a, b] = engines.map((e) => e[name](input))
-        if (a !== b) {
+        if (
+          a !== b &&
+          name === 'transform_css' &&
+          /^var\(/i.test(c) &&
+          a.includes('linear-gradient(in oklch, ' + c + ',') &&
+          b === a.replace('linear-gradient(in oklch, ', 'linear-gradient(')
+        ) {
+          changedSubstitutions++
+        } else if (a !== b) {
           if (fail < 3) console.log(input, a, b)
           fail++
         }
         count++
       }
     }
-console.log({ count, fail })
+console.log({ count, changedSubstitutions, fail })
+if (fail) process.exitCode = 1
 for (const [kind, css] of Object.entries({
   mixed: '.btn{color:red;background:#3498db;border:1px solid rgb(255 0 0)}',
   modern: '.btn{color:oklch(50% .15 222);background:var(--surface)}',
@@ -65,12 +78,14 @@ for (const [kind, css] of Object.entries({
     results.map((r) => r.sort((a, b) => a - b)[4].toFixed(4)),
   )
 }
-for (const e of engines) {
-  let a = []
-  for (let j = 0; j < 9; j++) {
+const p3 = [[], []]
+for (let round = 0; round < 9; round++) {
+  for (let j = 0; j < 2; j++) {
+    const idx = (round + j) % 2
+    const engine = engines[idx]
     const start = performance.now()
-    for (let i = 0; i < 10000; i++) e.oklch_chroma_max(((i % 99) + 1) / 100, i % 360, 'p3')
-    a.push(performance.now() - start)
+    for (let i = 0; i < 10000; i++) engine.oklch_chroma_max(((i % 99) + 1) / 100, i % 360, 'p3')
+    p3[idx].push(performance.now() - start)
   }
-  console.log('10k P3', a.sort((a, b) => a - b)[4])
 }
+console.log('10k P3', p3.map((r) => r.sort((a, b) => a - b)[4].toFixed(4)))

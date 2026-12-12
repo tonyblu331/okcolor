@@ -1,7 +1,5 @@
-use std::str;
-
 use super::ScanResult;
-use super::gradient::{has_leading_gradient_interpolation, process_gradient_inner};
+use super::gradient::{interpolation_prefix, process_gradient_inner};
 use super::replace::{replace_at_audit, replace_at_transform};
 use super::token::push_next_char;
 
@@ -21,7 +19,6 @@ pub(super) struct AuditSink;
 
 pub(super) struct GradientMatch<'a> {
     pub(super) input: &'a str,
-    pub(super) bytes: &'a [u8],
     pub(super) name_end: usize,
     pub(super) close: usize,
     pub(super) ignore_ranges: &'a [(usize, usize)],
@@ -85,36 +82,24 @@ impl ScanSink for TransformSink {
         gradient: GradientMatch<'_>,
         stat: &mut ScanResult,
     ) {
-        let inner = &gradient.bytes[gradient.name_end + 1..gradient.close];
-        let inner_s = match str::from_utf8(inner) {
-            Ok(s) => s,
-            Err(_) => {
-                self.push_next_char(gradient.input, i);
-                return;
-            }
-        };
-        let already_ok = has_leading_gradient_interpolation(inner);
-        let mut inner_out = String::with_capacity(inner_s.len() + 32);
+        let start = gradient.name_end + 1;
+        let inner = &gradient.input[start..gradient.close];
+        self.css.push_str(&gradient.input[*i..start]);
+        let checkpoint = self.css.len();
+        self.css.push_str(interpolation_prefix(inner.as_bytes()));
         let transformed = process_gradient_inner(
-            inner_s,
+            inner,
             stat,
-            Some(&mut inner_out),
-            gradient.name_end + 1,
+            Some(&mut self.css),
+            start,
             gradient.ignore_ranges,
         );
         if transformed == 0 {
-            self.css.push_str(&gradient.input[*i..gradient.close + 1]);
-            *i = gradient.close + 1;
-            return;
+            self.css.truncate(checkpoint);
+            self.css.push_str(inner);
+        } else {
+            stat.gradient_count += 1;
         }
-
-        stat.gradient_count += 1;
-        self.css.push_str(&gradient.input[*i..gradient.name_end]);
-        self.css.push('(');
-        if !already_ok {
-            self.css.push_str("in oklch, ");
-        }
-        self.css.push_str(&inner_out);
         self.css.push(')');
         *i = gradient.close + 1;
     }
@@ -150,18 +135,10 @@ impl ScanSink for AuditSink {
         gradient: GradientMatch<'_>,
         stat: &mut ScanResult,
     ) {
-        let inner = &gradient.bytes[gradient.name_end + 1..gradient.close];
-        if let Ok(inner_s) = str::from_utf8(inner) {
-            let found = process_gradient_inner(
-                inner_s,
-                stat,
-                None,
-                gradient.name_end + 1,
-                gradient.ignore_ranges,
-            );
-            if found > 0 {
-                stat.gradient_count += 1;
-            }
+        let start = gradient.name_end + 1;
+        let inner = &gradient.input[start..gradient.close];
+        if process_gradient_inner(inner, stat, None, start, gradient.ignore_ranges) > 0 {
+            stat.gradient_count += 1;
         }
         *i = gradient.close + 1;
     }

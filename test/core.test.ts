@@ -462,9 +462,34 @@ describe('JS engine core', () => {
 
   it('transforms gradient colors and injects in oklch', () => {
     const out = transformCss('background: linear-gradient(to right, #ff0000, #00ff00);')
-    expect(out).toContain('linear-gradient(in oklch, to right,')
+    expect(out).toContain('linear-gradient(in oklch to right,')
     expect(out).toContain('oklch(')
     expect(out).not.toContain('#ff0000')
+  })
+
+  it.each([
+    ['linear', '90deg'],
+    ['linear', '/* before */ to bottom left'],
+    ['repeating-linear', 'calc(45deg + 5deg)'],
+    ['radial', 'circle at center'],
+    ['radial', '50% 60% at 20% 40%'],
+    ['repeating-radial', 'closest-side'],
+    ['conic', 'from .25turn at center'],
+    ['repeating-conic', 'at 25% 50%'],
+  ])('keeps %s gradient geometry in the interpolation prelude for %s', (kind, geometry) => {
+    const css = `background: ${kind}-gradient(${geometry}, red, #fff);`
+    const out = transformCss(css)
+    expect(out).toContain(`gradient(in oklch ${geometry}, oklch(`)
+    expect(transformCss(out)).toBe(out)
+    expect(auditCss(css).gradient_count).toBe(1)
+  })
+
+  it('preserves ambiguous gradient substitutions and untouched modern layers', () => {
+    const modern = 'radial-gradient(circle, oklch(50% .1 20), oklab(60% .1 .2))'
+    const css = `background: ${modern}, linear-gradient(var(--first), blue);`
+    const out = transformCss(css)
+    expect(out).toContain(`${modern}, linear-gradient(var(--first), oklch(`)
+    expect(auditCss(css).gradient_count).toBe(1)
   })
 
   it('transforms uppercase CSS color functions and gradients', () => {
@@ -614,7 +639,7 @@ describe('JS engine core', () => {
 
   it('skips var() inside gradients', () => {
     const out = transformCss('background: linear-gradient(to bottom, var(--start), blue);')
-    expect(out).toContain('linear-gradient(in oklch, to bottom,')
+    expect(out).toContain('linear-gradient(in oklch to bottom,')
     expect(out).toContain('var(--start)')
   })
 

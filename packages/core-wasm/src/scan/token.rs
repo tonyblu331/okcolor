@@ -22,6 +22,18 @@ pub(super) fn push_next_char(input: &str, i: &mut usize, out: &mut String) {
     *i += ch.len_utf8();
 }
 
+/// Return the end of an ordinary identifier. Function names need the full
+/// dispatch path, including when whitespace precedes the parenthesis.
+pub(super) fn plain_ident_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut end = start + 1;
+    while end < bytes.len() && is_css_ident_byte(bytes[end]) {
+        end += 1;
+    }
+    let mut next = end;
+    skip_whitespace(bytes, &mut next);
+    (bytes.get(next) != Some(&b'(')).then_some(end)
+}
+
 pub(super) fn skip_whitespace(bytes: &[u8], i: &mut usize) {
     while *i < bytes.len() && bytes[*i].is_ascii_whitespace() {
         *i += 1;
@@ -154,11 +166,10 @@ pub(super) fn skip_relative_color_function(bytes: &[u8], i: usize) -> Option<usi
         return None;
     }
 
-    let close = find_close_paren(bytes, pos)?;
     let mut body = pos + 1;
     skip_whitespace_and_comments(bytes, &mut body);
-    if keyword_at(bytes, body, b"from", close) {
-        return Some(close + 1);
+    if keyword_at(bytes, body, b"from", bytes.len()) {
+        return Some(find_close_paren(bytes, pos)? + 1);
     }
 
     None
