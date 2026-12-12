@@ -1,3 +1,5 @@
+import { unpackChroma, type WasmChromaTransform } from './chroma.js'
+export type { WasmChromaTransform } from './chroma.js'
 import init, {
   audit_css,
   color_to_oklch,
@@ -19,15 +21,6 @@ let initPromise: Promise<void> | undefined
 let initialized = false
 
 export type OkColorBrowserInitInput = string | Response | ArrayBuffer | ArrayBufferView | WebAssembly.Module
-
-export interface WasmChromaTransform {
-  l: number
-  c: number
-  h: number
-  cMax: number
-  inGamut: boolean
-  neutralSkipped: boolean
-}
 
 export function initOkColorBrowser(input: OkColorBrowserInitInput = OKCOLOR_WASM_URL): Promise<void> {
   if (!initPromise) {
@@ -108,13 +101,13 @@ export function expandOklchChroma(
 ): WasmChromaTransform | undefined {
   ensureInit()
   const result = expand_oklch_chroma(l, c, h, gamut, amount)
-  return result ? (JSON.parse(result) as WasmChromaTransform) : undefined
+  return unpackChroma(result)
 }
 
 export function fitOklchGamut(l: number, c: number, h: number, gamut: string): WasmChromaTransform | undefined {
   ensureInit()
   const result = fit_oklch_gamut(l, c, h, gamut)
-  return result ? (JSON.parse(result) as WasmChromaTransform) : undefined
+  return unpackChroma(result)
 }
 
 export function oklchRelativeLuminance(l: number, c: number, h: number): number {

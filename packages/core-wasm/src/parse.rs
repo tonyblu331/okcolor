@@ -218,8 +218,64 @@ pub fn parse_function(name: &str, body: &str) -> Option<RawColor> {
     }
 }
 
+// Short CSS decimals fit exactly in a u32. A single f64 division by an
+// exact power of ten gives the correctly rounded result. Keep long and
+// scientific literals on the platform's full-precision conversion path.
 fn finite(s: &str) -> Option<f64> {
+    let bytes = s.as_bytes();
+    let negative = bytes.first() == Some(&b'-');
+    let start = usize::from(negative || bytes.first() == Some(&b'+'));
+    let digits = &bytes[start..];
+    if digits.is_empty() {
+        return None;
+    }
+    if digits.len() > 9 {
+        return long_decimal(s);
+    }
+    let mut value = 0_u32;
+    let mut decimal = None;
+    for (i, &b) in digits.iter().enumerate() {
+        match b {
+            b'0'..=b'9' => value = value * 10 + u32::from(b - b'0'),
+            b'.' if decimal.is_none() && digits.len() > 1 => decimal = Some(i),
+            b'e' | b'E' => return long_decimal(s),
+            _ => return None,
+        }
+    }
+    let signed = if negative {
+        -f64::from(value)
+    } else {
+        f64::from(value)
+    };
+    const POWERS: [f64; 9] = [1., 10., 100., 1e3, 1e4, 1e5, 1e6, 1e7, 1e8];
+    Some(match decimal {
+        Some(i) => signed / POWERS[digits.len() - i - 1],
+        None => signed,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn long_decimal(s: &str) -> Option<f64> {
     s.parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn long_decimal(s: &str) -> Option<f64> {
+    use wasm_bindgen::prelude::*;
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_name = Number)]
+        fn number(s: &str) -> f64;
+    }
+    // Number also accepts hex, whitespace and binary. Only permit decimal syntax.
+    if !s
+        .bytes()
+        .all(|b| matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E'))
+    {
+        return None;
+    }
+    let value = number(s);
+    value.is_finite().then_some(value)
 }
 
 fn fraction(s: &str) -> Option<f64> {

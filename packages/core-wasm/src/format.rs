@@ -16,39 +16,64 @@ pub fn srgb_to_hex(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
     }
 }
 
-/// sRGB gamma (0.0–1.0) → CSS `rgb(r g b)` / `rgb(r g b / a)`.
+// Alpha is not quantized to the display precision of the color channels.
+// Delegate uncommon long decimals to the host's round-trip formatter.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = String)]
+    fn alpha_string(a: f64) -> String;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn alpha_string(a: f64) -> String {
+    a.to_string()
+}
+
+fn finish_css(mut out: String, alpha: Option<f64>) -> String {
+    if let Some(a) = alpha {
+        out.push_str(" / ");
+        let scaled = (a * 10_000.0).round() as u32;
+        if f64::from(scaled) / 10_000.0 == a {
+            decimal(&mut out, scaled, 10_000);
+        } else {
+            out.push_str(&alpha_string(a));
+        }
+    }
+    out.push(')');
+    out
+}
+
 pub fn srgb_to_rgb(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
-    let ri = (r.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let gi = (g.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let bi = (b.clamp(0.0, 1.0) * 255.0).round() as u8;
-    match alpha {
-        Some(a) => format!("rgb({ri} {gi} {bi} / {a})"),
-        None => format!("rgb({ri} {gi} {bi})"),
+    let mut out = String::with_capacity(32);
+    out.push_str("rgb(");
+    for (i, channel) in [r, g, b].into_iter().enumerate() {
+        if i != 0 {
+            out.push(' ');
+        }
+        decimal(&mut out, (channel.clamp(0., 1.) * 255.).round() as u32, 1);
     }
+    finish_css(out, alpha)
 }
 
-/// sRGB gamma (0.0–1.0) → CSS `hsl(h s% l%)` / `hsl(h s% l% / a)`.
+fn polar_css(prefix: &str, (h, a, b): (f64, f64, f64), alpha: Option<f64>) -> String {
+    let mut out = String::with_capacity(40);
+    out.push_str(prefix);
+    decimal(&mut out, (h * 100.).round() as u32 % 36000, 100);
+    for channel in [a, b] {
+        out.push(' ');
+        decimal(&mut out, (channel * 100.).round() as u32, 100);
+        out.push('%');
+    }
+    finish_css(out, alpha)
+}
+
 pub fn srgb_to_hsl(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
-    let (h, s, l) = math::srgb_to_hsl(r, g, b);
-    let h_rounded = ((h * 100.0).round() / 100.0).rem_euclid(360.0);
-    let s_rounded = (s * 100.0).round() / 100.0;
-    let l_rounded = (l * 100.0).round() / 100.0;
-    match alpha {
-        Some(a) => format!("hsl({h_rounded} {s_rounded}% {l_rounded}% / {a})"),
-        None => format!("hsl({h_rounded} {s_rounded}% {l_rounded}%)"),
-    }
+    polar_css("hsl(", math::srgb_to_hsl(r, g, b), alpha)
 }
 
-/// sRGB gamma (0.0–1.0) → CSS `hwb(h w% b%)` / `hwb(h w% b% / a)`.
 pub fn srgb_to_hwb(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
-    let (h, w, b_) = math::srgb_to_hwb(r, g, b);
-    let h_rounded = ((h * 100.0).round() / 100.0).rem_euclid(360.0);
-    let w_rounded = (w * 100.0).round() / 100.0;
-    let b_rounded = (b_ * 100.0).round() / 100.0;
-    match alpha {
-        Some(a) => format!("hwb({h_rounded} {w_rounded}% {b_rounded}% / {a})"),
-        None => format!("hwb({h_rounded} {w_rounded}% {b_rounded}%)"),
-    }
+    polar_css("hwb(", math::srgb_to_hwb(r, g, b), alpha)
 }
 
 // Write a nonnegative, already rounded fixed-point value. The scale is a

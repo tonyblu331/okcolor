@@ -8,7 +8,7 @@
 Frontend-first, build-time color modernizer for **Vite** and Vite-based frameworks. Converts legacy Hex, RGB, HSL, HWB, and named colors to perceptually uniform **OKLCH** during your build. The normal app path has zero runtime overhead and ships no okcolor runtime code.
 
 - **Vite-first DX** — drop in `okColor()` and modernize app CSS without runtime code
-- **Rust/WASM engine** — ~93 KB npm package, ~127 KB optimized WASM
+- **Rust/WASM engine** — ~72 KB npm package, ~96 KB optimized WASM
 - **Standards-aligned OKLCH conversion** — based on Ottosson 2020 and CSS Color 4
 - **Idempotent** — second pass is a no-op
 - **Cache** — 4096-slot direct-mapped: `#ff0000`, `rgb(255,0,0)`, and `red` hit the same slot

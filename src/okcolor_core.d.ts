@@ -7,8 +7,8 @@ export function expand_oklch_chroma(
   h: number,
   target_gamut: string,
   amount: number,
-): string | undefined
-export function fit_oklch_gamut(l: number, c: number, h: number, target_gamut: string): string | undefined
+): Float64Array | undefined
+export function fit_oklch_gamut(l: number, c: number, h: number, target_gamut: string): Float64Array | undefined
 export function oklch_chroma_max(l: number, h: number, target_gamut: string): number | undefined
 export function oklch_in_gamut(l: number, c: number, h: number, target_gamut: string): boolean | undefined
 export function srgb_relative_luminance(rgb: number): number

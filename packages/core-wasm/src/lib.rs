@@ -96,24 +96,30 @@ pub fn oklch_chroma_max(l: f64, h: f64, target_gamut: &str) -> Option<f64> {
 
 /// Expand OKLCH chroma toward the target gamut boundary.
 #[wasm_bindgen]
-pub fn expand_oklch_chroma(l: f64, c: f64, h: f64, target_gamut: &str, amount: f64) -> Option<String> {
+pub fn expand_oklch_chroma(
+    l: f64,
+    c: f64,
+    h: f64,
+    target_gamut: &str,
+    amount: f64,
+) -> Option<Box<[f64]>> {
     if !valid_color(l, c, h) || !amount.is_finite() {
         return None;
     }
     let gamut = gamut::parse_gamut(target_gamut)?;
     let result = gamut::expand_chroma(gamut::Oklch { l, c, h }, gamut, amount);
-    Some(format_chroma_transform(result))
+    Some(chroma_values(result))
 }
 
 /// Fit OKLCH chroma into the target gamut.
 #[wasm_bindgen]
-pub fn fit_oklch_gamut(l: f64, c: f64, h: f64, target_gamut: &str) -> Option<String> {
+pub fn fit_oklch_gamut(l: f64, c: f64, h: f64, target_gamut: &str) -> Option<Box<[f64]>> {
     if !valid_color(l, c, h) {
         return None;
     }
     let gamut = gamut::parse_gamut(target_gamut)?;
     let result = gamut::fit_gamut(gamut::Oklch { l, c, h }, gamut);
-    Some(format_chroma_transform(result))
+    Some(chroma_values(result))
 }
 
 /// Decode the three bytes of a packed 0xRRGGBB fallback.
@@ -128,16 +134,17 @@ pub fn oklch_relative_luminance(l: f64, c: f64, h: f64) -> f64 {
     gamut::relative_luminance(gamut::Oklch { l, c, h })
 }
 
-fn format_chroma_transform(result: gamut::ChromaTransform) -> String {
-    format!(
-        r#"{{"l":{},"c":{},"h":{},"cMax":{},"inGamut":{},"neutralSkipped":{}}}"#,
+// Internal wire format shared with unpackChroma in TypeScript. Transmit
+// binary64 components directly, avoiding decimal encoding and JSON parsing.
+fn chroma_values(result: gamut::ChromaTransform) -> Box<[f64]> {
+    Box::new([
         result.color.l,
         result.color.c,
         result.color.h,
         result.c_max,
-        result.in_gamut,
-        result.neutral_skipped,
-    )
+        f64::from(result.in_gamut),
+        f64::from(result.neutral_skipped),
+    ])
 }
 
 /// Return the raw scan result struct (for CLI tooling).

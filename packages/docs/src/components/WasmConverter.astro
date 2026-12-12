@@ -23,6 +23,7 @@ import GamutViewer from './converter/GamutViewer.astro'
 </section>
 
 <script>
+  import { unpackChroma } from '../../../../src/chroma'
   import init, {
     convert_color,
     expand_oklch_chroma,
@@ -437,22 +438,10 @@ import GamutViewer from './converter/GamutViewer.astro'
   }
 
   function parseTransform(value) {
-    if (!value) return null
-    try {
-      const parsed = JSON.parse(value)
-      return {
-        color: {
-          l: Number(parsed.l),
-          c: Number(parsed.c),
-          h: Number(parsed.h),
-        },
-        cMax: Number(parsed.cMax),
-        inGamut: Boolean(parsed.inGamut),
-        neutralSkipped: Boolean(parsed.neutralSkipped),
-      }
-    } catch {
-      return null
-    }
+    const parsed = unpackChroma(value)
+    if (!parsed) return null
+    const { l, c, h, ...details } = parsed
+    return { color: { l, c, h }, ...details }
   }
 
   function parseOklch(value) {

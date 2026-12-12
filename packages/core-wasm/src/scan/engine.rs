@@ -15,58 +15,73 @@ const fn hash_byte(hash: u32, byte: u8) -> u32 {
     hash.wrapping_mul(31).wrapping_add((byte | 32) as u32)
 }
 
-static NAMES: [u32; 256] = {
+// Hash the delimiter for functions and gradient prefixes. This keeps
+// ordinary declarations such as "color: var(--ink)" off the full scan path.
+type Filter = [u32; 256];
+
+const fn insert(table: &mut Filter, name: &[u8]) {
+    let mut hash = 0;
+    let mut i = 0;
+    while i < name.len() {
+        hash = hash_byte(hash, name[i]);
+        i += 1;
+    }
+    table[(hash >> 5 & 255) as usize] |= 1 << (hash & 31);
+}
+
+static NAMES: Filter = {
     let mut table = [0; 256];
     let mut i = 0;
     while i < NAMED_PAIRS.len() {
-        let name = NAMED_PAIRS[i].0.as_bytes();
-        let mut hash = 0;
-        let mut j = 0;
-        while j < name.len() {
-            hash = hash_byte(hash, name[j]);
-            j += 1;
-        }
-        table[(hash >> 5 & 255) as usize] |= 1 << (hash & 31);
+        insert(&mut table, NAMED_PAIRS[i].0.as_bytes());
+        i += 1;
+    }
+    let prefixes = [
+        "rgb(",
+        "rgba(",
+        "hsl(",
+        "hsla(",
+        "hwb(",
+        "color(",
+        "linear-",
+        "radial-",
+        "conic-",
+        "repeating-",
+    ];
+    i = 0;
+    while i < prefixes.len() {
+        insert(&mut table, prefixes[i].as_bytes());
         i += 1;
     }
     table
 };
 
+fn possible_name(hash: u32) -> bool {
+    NAMES[(hash >> 5 & 255) as usize] & (1 << (hash & 31)) != 0
+}
+
 fn has_candidate(bytes: &[u8]) -> bool {
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'#' {
-            return true;
-        }
-        if !bytes[i].is_ascii_alphabetic() {
-            i += 1;
+    let mut hash = 0;
+    let mut length = 0;
+    for (i, &byte) in bytes.iter().enumerate() {
+        if byte.is_ascii_alphabetic() {
+            hash = hash_byte(hash, byte);
+            length += 1;
             continue;
         }
-        let start = i;
-        let mut hash = 0;
-        while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
-            hash = hash_byte(hash, bytes[i]);
-            i += 1;
-        }
-        if i - start < 3 || !is_word_boundary(bytes, start) {
-            continue;
-        }
-        if NAMES[(hash >> 5 & 255) as usize] & (1 << (hash & 31)) != 0 {
+        if byte == b'#' {
             return true;
         }
-        // Avoid walking the function registries for modern calls like
-        // oklch() and var(), or ordinary hyphenated CSS identifiers.
-        match (bytes.get(i), bytes[start].to_ascii_lowercase()) {
-            (Some(b'('), b'r' | b'h' | b'c')
-                if super::token::func_color_type(bytes, start).is_some() =>
-            {
+        if length >= 3 {
+            let call = matches!(byte, b'(' | b'-') && possible_name(hash_byte(hash, byte));
+            if (call || possible_name(hash)) && is_word_boundary(bytes, i - length) {
                 return true;
             }
-            (Some(b'-'), b'l' | b'r' | b'c') if gradient_at(bytes, start).is_some() => return true,
-            _ => {}
         }
+        hash = 0;
+        length = 0;
     }
-    false
+    length >= 3 && possible_name(hash) && is_word_boundary(bytes, bytes.len() - length)
 }
 
 pub(super) fn scan_transform_impl(input: &str) -> ScanResult {

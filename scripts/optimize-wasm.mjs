@@ -13,3 +13,7 @@ const before = statSync(src).size
 execFileSync(process.execPath, [wasmOpt, ...wasmOptArgs], { stdio: 'inherit', cwd: root })
 const after = statSync(src).size
 console.log(`wasm-opt: ${(before / 1024).toFixed(0)} KB → ${(after / 1024).toFixed(0)} KB (${((1 - after / before) * 100).toFixed(1)}% smaller)`)
+
+if (after >= 100_000) {
+  throw new Error(`Optimized WASM exceeds the budget: ${after} bytes (must be below 100,000)`)
+}

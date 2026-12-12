@@ -1,4 +1,4 @@
-import { parseOklchCss } from '../src/token/color.js'
+import { formatOklch, parseOklchCss } from '../src/token/color.js'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -916,4 +916,9 @@ it('converts CSS angle units and rejects partial hue matches', () => {
 
 it('retains percentage chroma through the public conversion path', () => {
   expect(parseColor('oklch(50% 25% .25turn)').oklch).toEqual({ l: 0.5, c: 0.1, h: 90 })
+})
+
+it('keeps serialized hue in the canonical interval after rounding', () => {
+  expect(formatOklch({ l: .5, c: .1, h: 359.999 })).toBe('oklch(50% 0.1 0)')
+  expect(formatOklch({ l: .5, c: .1, h: -90 })).toBe('oklch(50% 0.1 270)')
 })
