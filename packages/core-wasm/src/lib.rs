@@ -100,6 +100,12 @@ pub fn fit_oklch_gamut(l: f64, c: f64, h: f64, target_gamut: &str) -> Option<Str
     Some(format_chroma_transform(result))
 }
 
+/// Decode the three bytes of a packed 0xRRGGBB fallback.
+#[wasm_bindgen]
+pub fn srgb_relative_luminance(rgb: u32) -> f64 {
+    math::srgb8_luminance((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
 /// Compute relative luminance from OKLCH via XYZ Y.
 #[wasm_bindgen]
 pub fn oklch_relative_luminance(l: f64, c: f64, h: f64) -> f64 {

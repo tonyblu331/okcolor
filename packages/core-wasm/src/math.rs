@@ -37,6 +37,11 @@ fn srgb8_to_linear(v: u8) -> f64 {
     GAMMA_LUT[v as usize]
 }
 
+/// WCAG 2 relative luminance of the actual 8-bit sRGB fallback.
+pub fn srgb8_luminance(r: u8, g: u8, b: u8) -> f64 {
+    0.2126 * srgb8_to_linear(r) + 0.7152 * srgb8_to_linear(g) + 0.0722 * srgb8_to_linear(b)
+}
+
 /// Gamma-decode a single float sRGB channel (may be negative, out of band).
 fn srgb_gamma_to_linear(c: f64) -> f64 {
     let abs_c = c.abs();

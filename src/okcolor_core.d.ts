@@ -11,6 +11,7 @@ export function expand_oklch_chroma(
 export function fit_oklch_gamut(l: number, c: number, h: number, target_gamut: string): string | undefined
 export function oklch_chroma_max(l: number, h: number, target_gamut: string): number | undefined
 export function oklch_in_gamut(l: number, c: number, h: number, target_gamut: string): boolean | undefined
+export function srgb_relative_luminance(rgb: number): number
 export function oklch_relative_luminance(l: number, c: number, h: number): number
 export function transform_css(input: string): string
 

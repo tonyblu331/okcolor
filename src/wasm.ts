@@ -45,6 +45,7 @@ let oklchInGamutFn: (l: number, c: number, h: number, gamut: string) => boolean 
 let oklchChromaMaxFn: (l: number, h: number, gamut: string) => number | null
 let expandOklchChromaFn: (l: number, c: number, h: number, gamut: string, amount: number) => string | null
 let fitOklchGamutFn: (l: number, c: number, h: number, gamut: string) => string | null
+let srgbRelativeLuminanceFn: (rgb: number) => number
 let oklchRelativeLuminanceFn: (l: number, c: number, h: number) => number
 
 {
@@ -67,6 +68,7 @@ let oklchRelativeLuminanceFn: (l: number, c: number, h: number) => number
       amount: number,
     ) => string | null
     fitOklchGamutFn = glue.fit_oklch_gamut as (l: number, c: number, h: number, gamut: string) => string | null
+    srgbRelativeLuminanceFn = glue.srgb_relative_luminance
     oklchRelativeLuminanceFn = glue.oklch_relative_luminance as (l: number, c: number, h: number) => number
   } catch (e) {
     initError = e instanceof Error ? e : new Error(String(e))
@@ -192,6 +194,11 @@ export function fitOklchGamut(l: number, c: number, h: number, gamut: string): W
   ensureInit()
   const result = fitOklchGamutFn(l, c, h, gamut)
   return result ? JSON.parse(result) as WasmChromaTransform : undefined
+}
+
+export function srgbRelativeLuminance(rgb: number): number {
+  ensureInit()
+  return srgbRelativeLuminanceFn(rgb)
 }
 
 export function oklchRelativeLuminance(l: number, c: number, h: number): number {

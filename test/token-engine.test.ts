@@ -472,6 +472,43 @@ describe('token color engine', () => {
     }
   })
 
+  it('audits emitted sRGB bytes without rounding the ratio or the custom threshold', () => {
+    const tokens = { paper: { $value: '#fff', okcolor: { text: 'ink' } }, ink: '#008580' }
+    const audit = (requiredRatio?: number) =>
+      compileTokenObject(tokens, { targets: {}, audit: { wcag2: { requiredRatio } } })
+
+    const result = audit()
+    const pair = result.report.tokens[0]!.contrast.wcag2['ink@srgb']!
+    expect(pair.ratio).toBeCloseTo(4.49995427140476, 12)
+    expect(pair.status).toBe('fail')
+    expect(() => assertNoBlockingFailures(result)).toThrow('okcolor audit failed')
+    expect(audit(4.49995).report.summary.contrastPassed).toBe(true)
+    expect(audit(4.49996).report.summary.contrastPassed).toBe(false)
+    expect(audit(pair.ratio).report.summary.contrastPassed).toBe(true)
+  })
+
+  it.each([
+    ['Brand.Blue', 'brand-blue', '--brand-blue'],
+    ['brand', 'brand.oklch', '--brand-oklch'],
+    ['brand.oklch', 'brand', '--brand-oklch'],
+  ])('rejects overlapping CSS output for %s and %s', (first, second, property) => {
+    expect(() => compileTokenObject({ [first]: '#000', [second]: '#fff' })).toThrow(
+      `Tokens "${first}" and "${second}" both emit ${property}`,
+    )
+  })
+
+  it('rejects names that normalize to an empty CSS variable', () => {
+    expect(() => compileTokenObject({ '...': '#fff' })).toThrow('no usable CSS variable name')
+  })
+
+  it('distinguishes declared tokens from inherited object names', () => {
+    const result = compileTokenObject({
+      ['__proto__']: { $value: '#fff', okcolor: { text: 'constructor' } },
+    })
+    expect(Object.hasOwn(result.designTokens, '__proto__')).toBe(true)
+    expect(result.report.contrastPairs[0]?.skippedReason).toBe('missing-foreground')
+  })
+
   it('allows build-time WCAG 2 policy overrides without runtime app imports', () => {
     const result = compileTokenObject(
       {
