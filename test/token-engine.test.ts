@@ -1,3 +1,4 @@
+import { parseOklchCss } from '../src/token/color.js'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -865,4 +866,12 @@ describe('token color engine', () => {
     expect(description.target.cMax).toBeGreaterThanOrEqual(description.source.oklch.c)
     expect(description.suggestions.literal).toContain('oklch(')
   })
+})
+
+it('converts CSS angle units and rejects partial hue matches', () => {
+  for (const hue of ['90deg', '.25turn', '100grad', '1.570796rad', '-.75TURN']) {
+    expect(parseOklchCss('oklch(50% .1 ' + hue + ' / 50%)')?.h).toBe(90)
+  }
+  expect(parseOklchCss('oklch(.5 .1 359.999)')?.h).toBe(0)
+  expect(parseOklchCss('oklch(.5 .1 3bad)')).toBeUndefined()
 })

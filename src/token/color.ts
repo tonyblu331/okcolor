@@ -2,10 +2,15 @@ import { colorToOklch, convertColor } from '../wasm.js'
 import type { Oklch, ParsedColor } from './types.js'
 
 export function parseOklchCss(input: string): Oklch | undefined {
-  const match = input.trim().match(/^oklch\(\s*([+-]?\d*\.?\d+)(%)?\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)/i)
+  const match = input.trim().match(/^oklch\(\s*([+-]?\d*\.?\d+)(%)?\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)(deg|turn|grad|rad)?\s*(?:\/\s*[+-]?\d*\.?\d+%?\s*)?\)$/i)
   if (!match) return undefined
   const l = Number(match[1]) / (match[2] ? 100 : 1)
-  return roundOklch({ l, c: Number(match[3]), h: normalizeHue(Number(match[4])) })
+  const unit = match[5]?.toLowerCase()
+  const scale = unit === 'turn' ? 360 : unit === 'grad' ? 0.9 : unit === 'rad' ? 180 / Math.PI : 1
+  const c = Number(match[3])
+  const h = Number(match[4]) * scale
+  if (![l, c, h].every(Number.isFinite)) return undefined
+  return roundOklch({ l, c, h })
 }
 
 export function parseColor(input: string): ParsedColor {
@@ -34,7 +39,7 @@ export function tokenNameToCssVar(name: string): string {
 }
 
 export function roundOklch(oklch: Oklch): Oklch {
-  return { l: round(oklch.l, 4), c: round(oklch.c, 5), h: round(normalizeHue(oklch.h), 2) }
+  return { l: round(oklch.l, 4), c: round(oklch.c, 5), h: round(normalizeHue(oklch.h), 2) % 360 }
 }
 
 export function round(n: number, places: number): number {
