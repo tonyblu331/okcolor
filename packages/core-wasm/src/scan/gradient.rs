@@ -43,7 +43,10 @@ pub(super) fn interpolation_prefix(inner: &[u8]) -> &'static str {
         return "";
     }
     let geometry = matches!(first.first(), Some(b'0'..=b'9' | b'+' | b'-' | b'.'))
-        || [
+        || matches!(
+            first.first().map(u8::to_ascii_lowercase),
+            Some(b't' | b'f' | b'a' | b'c' | b'e' | b'm')
+        ) && [
             "to",
             "from",
             "at",
@@ -85,7 +88,7 @@ pub(super) fn interpolation_prefix(inner: &[u8]) -> &'static str {
 pub(super) fn process_gradient_inner(
     content: &str,
     stat: &mut ScanResult,
-    mut out: Option<&mut String>,
+    mut out: Option<&mut super::sink::TransformSink>,
     absolute_start: usize,
     ignore_ranges: &[(usize, usize)],
 ) -> usize {
@@ -100,7 +103,7 @@ pub(super) fn process_gradient_inner(
         {
             let next = skip_to - absolute_start;
             if let Some(out) = out.as_deref_mut() {
-                out.push_str(&content[i..next]);
+                out.css.push_str(&content[i..next]);
             }
             i = next;
             continue;
@@ -119,7 +122,7 @@ pub(super) fn process_gradient_inner(
                 i = bytes.len();
             }
             if let Some(out) = out.as_deref_mut() {
-                out.push_str(&content[start..i]);
+                out.css.push_str(&content[start..i]);
             }
             continue;
         }
@@ -130,7 +133,7 @@ pub(super) fn process_gradient_inner(
                 i += 1;
             }
             if let Some(out) = out.as_deref_mut() {
-                out.push_str(&content[start..i]);
+                out.css.push_str(&content[start..i]);
             }
             continue;
         }
@@ -149,7 +152,7 @@ pub(super) fn process_gradient_inner(
                 }
             }
             if let Some(out) = out.as_deref_mut() {
-                out.push_str(&content[start..i]);
+                out.css.push_str(&content[start..i]);
             }
             continue;
         }
@@ -163,7 +166,7 @@ pub(super) fn process_gradient_inner(
                     .or_else(|| skip_relative_color_function(bytes, i))
             {
                 if let Some(out) = out.as_deref_mut() {
-                    out.push_str(&content[i..end]);
+                    out.css.push_str(&content[i..end]);
                 }
                 i = end;
                 continue;
@@ -184,7 +187,7 @@ pub(super) fn process_gradient_inner(
         }
 
         if let Some(out) = out.as_deref_mut() {
-            push_next_char(content, &mut i, out);
+            push_next_char(content, &mut i, &mut out.css);
         } else {
             i += 1;
             continue;

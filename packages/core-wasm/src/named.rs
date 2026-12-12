@@ -150,15 +150,45 @@ pub(crate) const NAMED_PAIRS: &[(&str, [u8; 3])] = &[
     ("yellowgreen", [154, 205, 50]),
 ];
 
-/// Look up a CSS named color by its lowercase name.
-///
-/// Returns `None` for unknown names (including `transparent`,
-/// which is handled separately by the scanner).
-pub fn lookup(name: &str) -> Option<[u8; 3]> {
-    NAMED_PAIRS
-        .binary_search_by(|(candidate, _)| candidate.as_bytes().cmp(name.as_bytes()))
-        .ok()
-        .map(|idx| NAMED_PAIRS[idx].1)
+// One byte per slot. Zero ends a probe, other entries index NAMED_PAIRS.
+const fn slot(name: &[u8]) -> usize {
+    let mut i = 0;
+    let mut hash = 0usize;
+    while i < name.len() {
+        hash = hash.wrapping_mul(31).wrapping_add((name[i] | 32) as usize);
+        i += 1;
+    }
+    hash & 511
+}
+const INDEX: [u8; 512] = {
+    assert!(NAMED_PAIRS.len() <= u8::MAX as usize);
+    let mut table = [0; 512];
+    let mut i = 0;
+    while i < NAMED_PAIRS.len() {
+        let mut j = slot(NAMED_PAIRS[i].0.as_bytes());
+        while table[j] != 0 {
+            j = (j + 1) & 511;
+        }
+        table[j] = (i + 1) as u8;
+        i += 1;
+    }
+    table
+};
+
+pub fn lookup(name: impl AsRef<[u8]>) -> Option<[u8; 3]> {
+    let name = name.as_ref();
+    if !(3..=20).contains(&name.len()) {
+        return None;
+    }
+    let mut i = slot(name);
+    while INDEX[i] != 0 {
+        let (candidate, rgb) = NAMED_PAIRS[INDEX[i] as usize - 1];
+        if candidate.as_bytes().eq_ignore_ascii_case(name) {
+            return Some(rgb);
+        }
+        i = (i + 1) & 511;
+    }
+    None
 }
 
 #[cfg(test)]
@@ -173,6 +203,7 @@ mod tests {
     #[test]
     fn test_all_148_names_resolve_correctly() {
         for &(name, expected_rgb) in NAMED_PAIRS {
+            assert_eq!(lookup(name.to_ascii_uppercase()), Some(expected_rgb));
             let actual = lookup(name).expect(name);
             assert_eq!(actual, expected_rgb, "mismatch for {name}");
         }

@@ -39,6 +39,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reuse_across_gradients_preserves_alpha_and_survives_collisions() {
+        let mut tokens = vec![
+            "black".to_string(),
+            "rgb(0 0 0 / 0.125)".into(),
+            "#000".into(),
+        ];
+        tokens.extend((0..64).map(|i| format!("#{i:06x}")));
+        tokens.extend(tokens.clone());
+        let rules: Vec<_> = tokens.iter().map(|token|
+            format!(".a{{color:{token};background:linear-gradient(var(--x),var(--y));border-color:black}}")
+        ).collect();
+        let expected: String = rules.iter().map(|rule| transform_css(rule)).collect();
+        assert_eq!(transform_css(&rules.concat()), expected);
+        let mixed =
+            transform_css("a{background:linear-gradient(black,#000,rgb(0 0 0 / 0.125),black)}");
+        assert_eq!(mixed.matches(" / 0.125").count(), 1);
+        assert_eq!(mixed.matches("oklch(").count(), 4);
+    }
+
+    #[test]
     fn transform_hex_6() {
         let result = transform_css("a { color: #ff0000; }");
         assert!(result.contains("oklch("));

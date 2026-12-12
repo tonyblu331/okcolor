@@ -2,8 +2,6 @@ use super::ScanResult;
 use super::token::{
     find_close_paren, func_color_type, is_css_ident_byte, skip_alpha, skip_whitespace,
 };
-use crate::format::oklch_to_css;
-use crate::math;
 use crate::parse;
 use crate::types::RawColor;
 
@@ -118,22 +116,8 @@ fn match_color_at(
         });
     }
 
-    // Named — uses [u8; 32] stack buffer to avoid heap allocation.
-    if !allow_named_colors {
-        return None;
-    }
-    if let Some(end) = named_at(bytes, i) {
-        let raw_bytes = &bytes[i..end];
-        let mut buf = [0u8; 32];
-        let lowered = if raw_bytes.len() <= 32 {
-            buf[..raw_bytes.len()].copy_from_slice(raw_bytes);
-            buf[..raw_bytes.len()].make_ascii_lowercase();
-            &buf[..raw_bytes.len()]
-        } else {
-            return None;
-        };
-
-        let raw = parse::parse_named_lowered(lowered)?;
+    if allow_named_colors && let Some(end) = named_at(bytes, i) {
+        let raw = parse::parse_named(&bytes[i..end])?;
         return Some(ColorMatch {
             end,
             kind: ColorKind::Named,
@@ -150,19 +134,13 @@ pub(super) fn replace_at_transform(
     bytes: &[u8],
     i: usize,
     stat: &mut ScanResult,
-    out: &mut String,
+    out: &mut super::sink::TransformSink,
     value_context: bool,
     allow_named_colors: bool,
 ) -> Option<usize> {
     let matched = match_color_at(bytes, i, value_context, allow_named_colors)?;
     matched.kind.record(stat);
-    let (l, c, h, alpha) = math::raw_to_oklch(
-        matched.raw.r,
-        matched.raw.g,
-        matched.raw.b,
-        matched.raw.alpha,
-    );
-    oklch_to_css(l, c, h, alpha, out);
+    out.push_color(matched.raw);
     Some(matched.end)
 }
 
