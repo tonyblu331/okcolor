@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { expandChroma, findChromaMax, fitGamut, parseColor } from '../src/token-engine.js'
-import { oklchInGamut } from '../src/wasm.js'
+import { wasmColorMath, expandChroma, findChromaMax, fitGamut, parseColor } from '../src/token-engine.js'
+import { convertColor, oklchInGamut } from '../src/wasm.js'
 import colorAideFixtures from './oracles/color-aide-fixtures.json'
 import {
   colorJsOracle,
@@ -108,3 +108,31 @@ function toOkcolorGamut(gamut: string): Gamut {
 function shortestHueDelta(from: number, to: number): number {
   return Math.abs(((to - from + 540) % 360) - 180)
 }
+
+describe('WASM numeric boundary', () => {
+  it('preserves unrounded chroma coordinates and flags across the binary bridge', () => {
+    const l = 0.563728194823764
+    const h = 287.943621899123
+    const c = 0.000123456789
+    const neutral = wasmColorMath.expandChroma({ l, c, h }, 'p3', 0.5)
+    expect(neutral).toEqual({
+      oklch: { l, c, h },
+      cMax: findChromaMax(l, h, 'p3'),
+      neutralSkipped: true,
+    })
+    const fitted = wasmColorMath.fitGamut({ l, c: 1, h }, 'srgb')
+    expect(fitted?.oklch).toEqual({ l, c: findChromaMax(l, h, 'srgb'), h })
+    expect(fitted?.neutralSkipped).toBe(false)
+    expect(wasmColorMath.fitGamut({ l: NaN, c, h }, 'srgb')).toBeUndefined()
+  })
+
+  it('round-trips short, long and scientific alpha without discarding digits', () => {
+    for (const a of ['.01234567', '0.12345678901234568', '2.512341003e-7', '5e-324', '0.9999999999999999']) {
+      const css = convertColor(`rgb(1 2 3 / ${a})`, 'rgb')
+      expect(Number(css?.split(' / ')[1]?.slice(0, -1))).toBe(Number(a))
+    }
+    for (const invalid of ['0x123456789', '0b0101010101', '1e309', '2.0.0', '1e-', '.']) {
+      expect(convertColor(`rgb(1 2 3 / ${invalid})`, 'rgb')).toBeUndefined()
+    }
+  })
+})

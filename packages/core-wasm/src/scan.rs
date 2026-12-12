@@ -1,88 +1,5 @@
-//! AC-driven CSS scanner.
-//!
-//! Uses a single Aho-Corasick automaton (161 patterns) to find all legacy
-//! colour indicators (`#`, function colours, gradient names, and 148 named
-//! colours) in a single linear pass.  Comments and strings are pre-scanned
-//! into skip ranges so patterns inside them are ignored.
-//!
-//! In transform mode each match is dispatched to the appropriate parser +
-//! formatter; in audit mode only the counters are incremented.  When no
-//! legacy indicators exist and there's no `oklch-ignore` marker the input
-//! is returned verbatim — making second-pass and modern-only CSS free.
-
-use std::sync::LazyLock;
-
-use aho_corasick::{AhoCorasick, MatchKind};
-
-use crate::named;
-
-// ── Aho-Corasick patterns ───────────────────────────────────────────────
-
-const PATTERN_HEX: usize = 0;
-const PATTERN_RGB: usize = 1;
-const PATTERN_COLOR_FN: usize = 6;
-
-/// Aho-Corasick automaton for all 161 patterns: `#`, 6 function colours,
-/// 6 gradient names, and 148 named colours.
-/// Used only by `has_legacy_indicators` and `count_legacy_indicators`.
-static SCAN_AHO: LazyLock<AhoCorasick> = LazyLock::new(|| {
-    let mut patterns: Vec<&[u8]> = Vec::new();
-    patterns.push(b"#");
-    patterns.extend_from_slice(&[b"rgb(", b"rgba(", b"hsl(", b"hsla(", b"hwb(", b"color("]);
-    patterns.extend_from_slice(&[
-        b"linear-gradient(",
-        b"radial-gradient(",
-        b"conic-gradient(",
-        b"repeating-linear-gradient(",
-        b"repeating-radial-gradient(",
-        b"repeating-conic-gradient(",
-    ]);
-    for (name, _) in named::NAMED_PAIRS {
-        patterns.push(name.as_bytes());
-    }
-    AhoCorasick::builder()
-        .match_kind(MatchKind::LeftmostLongest)
-        .ascii_case_insensitive(true)
-        .build(&patterns)
-        .expect("valid AC patterns")
-});
-
-#[derive(Debug, Default)]
-struct IndicatorCounts {
-    hex: usize,
-    func: usize,
-    named: usize,
-}
-
-impl IndicatorCounts {
-    fn is_empty(&self) -> bool {
-        self.hex == 0 && self.func == 0 && self.named == 0
-    }
-
-    fn estimated_growth(&self) -> usize {
-        (self.hex + self.func + self.named) * 15
-    }
-}
-
-/// Quick check: does `bytes` contain any legacy colour indicator?
-fn has_legacy_indicators(bytes: &[u8]) -> bool {
-    SCAN_AHO.is_match(bytes)
-}
-
-/// Count legacy colour indicators (conservative upper bound).
-fn count_legacy_indicators(bytes: &[u8]) -> IndicatorCounts {
-    let mut counts = IndicatorCounts::default();
-    for m in SCAN_AHO.find_iter(bytes) {
-        match m.pattern().as_usize() {
-            PATTERN_HEX => counts.hex += 1,
-            PATTERN_RGB..=PATTERN_COLOR_FN => counts.func += 1,
-            _ => counts.named += 1,
-        }
-    }
-    counts
-}
-
-// ── Public types / entry-points ──────────────────────────────────────────
+//! Transform and audit share a CSS scanner. The prefix filter only rules out
+//! inputs with no candidates. Context and exact matching belong to the scanner.
 
 #[derive(Debug, Default)]
 pub struct ScanResult {
@@ -105,10 +22,6 @@ pub fn audit_css(input: &str) -> ScanResult {
     engine::scan_audit_impl(input)
 }
 
-// ── Scanner helpers ──────────────────────────────────────────────────────
-
-// ── Main scan loop ──────────────────────────────────────────────────────
-
 mod context;
 mod engine;
 mod gradient;
@@ -120,10 +33,6 @@ mod token;
 
 #[cfg(test)]
 use ignore::find_ignore_ranges;
-
-// ── Low-level helpers ───────────────────────────────────────────────────
-
-// ── Tests ────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {

@@ -43,16 +43,24 @@ export function compileTokenObject(
   const p3Lines: string[] = []
   const reports: CompiledTokenReport[] = []
   const reportByToken = new Map<string, CompiledTokenReport>()
-  const colorsByToken: Record<string, CompiledColorTargets> = {}
-  const designTokens: Record<string, unknown> = {}
+  const colorsByToken: Record<string, CompiledColorTargets> = Object.create(null)
+  const designTokens: Record<string, unknown> = Object.create(null)
   const parsedTokens = parseTokenInputs(tokens)
+  const cssOwners = new Map<string, string>()
+  const baseConfig = targets.base ?? { gamut: 'srgb', strategy: 'convert', format: 'hex' }
 
   for (const tokenInput of parsedTokens.colors) {
     const { name, original, color, recipe, alpha } = tokenInput
+    const cssVar = tokenNameToCssVar(name)
+    if (cssVar === '--') throw new Error(`Token "${name}" has no usable CSS variable name`)
+    for (const property of [cssVar, `${cssVar}-oklch`]) {
+      const owner = cssOwners.get(property)
+      if (owner !== undefined) throw new Error(`Tokens "${owner}" and "${name}" both emit ${property}`)
+      cssOwners.set(property, name)
+    }
+
     const parsedSource = parseColor(color)
     const source = withAlpha(parsedSource, alpha ?? parsedSource.alpha)
-    const cssVar = tokenNameToCssVar(name)
-    const baseConfig = targets.base ?? { gamut: 'srgb', strategy: 'convert', format: 'hex' }
     const baseTransform =
       baseConfig.strategy && baseConfig.strategy !== 'convert'
         ? transformForConfig(name, source, baseConfig, recipe, options)
@@ -70,7 +78,9 @@ export function compileTokenObject(
       srgb: baseTransform ? toTransformTargetReport(baseTransform) : toFallbackTargetReport(source),
     }
     colorsByToken[name] = {
-      srgb: { oklch: baseTransform?.oklch ?? source.oklch, alpha: source.alpha },
+      srgb: baseTransform
+        ? { oklch: baseTransform.oklch, alpha: source.alpha }
+        : { hex: source.hex, alpha: source.alpha },
     }
 
     const p3Config = targets.p3

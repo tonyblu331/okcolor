@@ -122,7 +122,7 @@ describe('okcolor CLI E2E', () => {
     expect(background?.contrast.apca['color.action.primary.fg@srgb']).toMatchObject({ lc: expect.any(Number) })
   })
 
-  it('fails token audit through the packaged CLI when WCAG failOn catches a declared pair', async () => {
+  it.each(['#eeeeee', '#008580'])('blocks failing contrast against white for %s in the packaged CLI', async (ink) => {
     const tokens = join(dir, 'tokens.json')
     await writeFile(
       tokens,
@@ -132,7 +132,7 @@ describe('okcolor CLI E2E', () => {
           $value: '#ffffff',
           okcolor: { text: 'foreground', contrast: 'wcag2-aa' },
         },
-        foreground: '#eeeeee',
+        foreground: ink,
       }),
     )
 
@@ -550,17 +550,18 @@ describe('okcolor package tarball E2E', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  it('installs the packed tarball and imports the public API from a consumer project', async () => {
-    const packDir = join(dir, 'pack')
+  async function installConsumer() {
     const appDir = join(dir, 'app')
-    await mkdir(packDir, { recursive: true })
-    await mkdir(appDir, { recursive: true })
-    await runNpm(['pack', '--pack-destination', packDir])
-    const tarball = join(packDir, 'tonybonet-okcolor-1.0.0.tgz')
-
+    await mkdir(appDir)
+    const { stdout } = await runNpm(['pack', '--json', '--pack-destination', dir])
+    const [{ filename }] = JSON.parse(stdout) as Array<{ filename: string }>
     await writeFile(join(appDir, 'package.json'), JSON.stringify({ type: 'module', private: true }))
-    await runNpm(['install', '--ignore-scripts', tarball], appDir)
+    await runNpm(['install', '--ignore-scripts', join(dir, filename)], appDir)
+    return appDir
+  }
 
+  it('installs the packed tarball and imports the public API from a consumer project', async () => {
+    const appDir = await installConsumer()
     const probe = `
 import { COMPILE_REPORT_SCHEMA_VERSION, colorToOklch, okColor, wasmColorMath } from '@tonybonet/okcolor'
 import { compileTokens, COMPILE_REPORT_SCHEMA_VERSION as CORE_COMPILE_REPORT_SCHEMA_VERSION, wasmColorMath as coreWasmColorMath } from '@tonybonet/okcolor/core'
@@ -578,15 +579,8 @@ console.log('ok')
   }, 60_000)
 
   it('bundles the browser export and WASM asset in a Vite consumer project', async () => {
-    const packDir = join(dir, 'pack')
-    const appDir = join(dir, 'app')
-    await mkdir(packDir, { recursive: true })
-    await mkdir(join(appDir, 'src'), { recursive: true })
-    await runNpm(['pack', '--pack-destination', packDir])
-    const tarball = join(packDir, 'tonybonet-okcolor-1.0.0.tgz')
-
-    await writeFile(join(appDir, 'package.json'), JSON.stringify({ type: 'module', private: true }))
-    await runNpm(['install', '--ignore-scripts', tarball], appDir)
+    const appDir = await installConsumer()
+    await mkdir(join(appDir, 'src'))
     await writeFile(join(appDir, 'index.html'), '<div id="app"></div><script type="module" src="/src/main.js"></script>')
     await writeFile(
       join(appDir, 'src/main.js'),

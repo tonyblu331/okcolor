@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- WCAG 2 audits measure hex fallbacks directly from their sRGB bytes. Reports retain full numeric precision for ratios and custom thresholds. A ratio of 4.499 now fails AA even if a display rounds it to 4.50.
+- Compilation rejects empty or overlapping CSS variable names, including generated `-oklch` companions.
+- Token names such as `__proto__` survive design token export. Missing references such as `constructor` are reported as missing tokens.
+
 ### Added
 
 - Astro Starlight documentation site with API reference, benchmarks, and playground

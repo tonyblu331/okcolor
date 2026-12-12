@@ -1,5 +1,5 @@
-import { oklchRelativeLuminance } from '../wasm.js'
-import { isRecord } from './color.js'
+import { oklchRelativeLuminance, srgbRelativeLuminance } from '../wasm.js'
+import { isRecord, round } from './color.js'
 import type { ApcaContrastResult, Gamut, Oklch, Wcag2Level, WcagContrastResult } from './types.js'
 
 export interface CompiledColorTargets {
@@ -7,10 +7,7 @@ export interface CompiledColorTargets {
   p3?: CompiledContrastColor
 }
 
-export interface CompiledContrastColor {
-  oklch: Oklch
-  alpha: number
-}
+type CompiledContrastColor = { hex: string; alpha: number } | { oklch: Oklch; alpha: number }
 
 export interface DeclaredContrastPair {
   background: string
@@ -48,9 +45,10 @@ export function auditContrastPair(
   const background = colors[pair.background]?.[target]
   if (!foreground || !background) return undefined
 
-  const ratio = wcagContrastRatio(relativeLuminance(foreground.oklch), relativeLuminance(background.oklch))
-  const requirement = resolveRequirement(pair.requirement, policy)
-  const required = requiredRatio(requirement, policy)
+  const foregroundY = relativeLuminance(foreground)
+  const backgroundY = relativeLuminance(background)
+  const ratio = wcagContrastRatio(foregroundY, backgroundY)
+  const { requirement, required } = resolveRequirement(pair.requirement, policy)
   const key = `${pair.foreground}@${target}`
   return {
     key,
@@ -63,13 +61,7 @@ export function auditContrastPair(
       requirement,
       status: ratio >= required ? 'pass' : 'fail',
     },
-    apca: apcaContrast(
-      relativeLuminance(foreground.oklch),
-      relativeLuminance(background.oklch),
-      pair.foreground,
-      pair.background,
-      target,
-    ),
+    apca: apcaContrast(foregroundY, backgroundY, pair.foreground, pair.background, target),
   }
 }
 
@@ -124,11 +116,13 @@ function softClampBlack(y: number): number {
 export function wcagContrastRatio(a: number, b: number): number {
   const lighter = Math.max(a, b)
   const darker = Math.min(a, b)
-  return round((lighter + 0.05) / (darker + 0.05), 2)
+  return (lighter + 0.05) / (darker + 0.05)
 }
 
-function relativeLuminance(color: Oklch): number {
-  return oklchRelativeLuminance(color.l, color.c, color.h)
+function relativeLuminance(color: CompiledContrastColor): number {
+  if ('hex' in color) return srgbRelativeLuminance(Number.parseInt(color.hex.slice(1, 7), 16))
+  const { l, c, h } = color.oklch
+  return oklchRelativeLuminance(l, c, h)
 }
 
 function normalizeRequirement(value: unknown): Wcag2Requirement {
@@ -136,27 +130,14 @@ function normalizeRequirement(value: unknown): Wcag2Requirement {
   return 'wcag2-aa'
 }
 
-function resolveRequirement(requirement: Wcag2Requirement, policy: Wcag2AuditPolicy): Wcag2Requirement | 'custom' {
-  if (hasCustomRequiredRatio(policy)) return 'custom'
-  if (policy.level === 'aaa') return 'wcag2-aaa'
-  if (policy.level === 'aa') return 'wcag2-aa'
-  return requirement
-}
-
-function requiredRatio(requirement: Wcag2Requirement | 'custom', policy: Wcag2AuditPolicy): number {
-  if (hasCustomRequiredRatio(policy)) {
-    return round(policy.requiredRatio, 2)
+function resolveRequirement(
+  declared: Wcag2Requirement,
+  policy: Wcag2AuditPolicy,
+): Pick<WcagContrastResult, 'requirement' | 'required'> {
+  const { requiredRatio, level } = policy
+  if (typeof requiredRatio === 'number' && Number.isFinite(requiredRatio) && requiredRatio > 0) {
+    return { requirement: 'custom', required: requiredRatio }
   }
-  if (requirement === 'wcag2-aaa') return 7
-  if (requirement === 'wcag2-aa') return 4.5
-  return 4.5
-}
-
-function hasCustomRequiredRatio(policy: Wcag2AuditPolicy): policy is Wcag2AuditPolicy & { requiredRatio: number } {
-  return typeof policy.requiredRatio === 'number' && Number.isFinite(policy.requiredRatio) && policy.requiredRatio > 0
-}
-
-function round(value: number, places: number): number {
-  const factor = 10 ** places
-  return Math.round((value + Number.EPSILON) * factor) / factor
+  const requirement = level ? normalizeRequirement(`wcag2-${level}`) : declared
+  return { requirement, required: requirement === 'wcag2-aaa' ? 7 : 4.5 }
 }

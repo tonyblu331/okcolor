@@ -37,6 +37,11 @@ fn srgb8_to_linear(v: u8) -> f64 {
     GAMMA_LUT[v as usize]
 }
 
+/// WCAG 2 relative luminance of the actual 8-bit sRGB fallback.
+pub fn srgb8_luminance(r: u8, g: u8, b: u8) -> f64 {
+    0.2126 * srgb8_to_linear(r) + 0.7152 * srgb8_to_linear(g) + 0.0722 * srgb8_to_linear(b)
+}
+
 /// Gamma-decode a single float sRGB channel (may be negative, out of band).
 fn srgb_gamma_to_linear(c: f64) -> f64 {
     let abs_c = c.abs();
@@ -110,12 +115,7 @@ pub fn raw_to_oklch(r: f64, g: f64, b: f64, alpha: Option<f64>) -> (f64, f64, f6
         && (bi as f64 - b * 255.0).abs() < 1e-6;
 
     if is_exact_u8 {
-        let a8 = alpha.map(|a| (a * 255.0).round() as u8).unwrap_or(255);
-        if let Some((l, c, h)) = cache::cache_get(ri, gi, bi, a8) {
-            return (l, c, h, alpha);
-        }
-        let (l, c, h) = srgb8_to_oklch(ri, gi, bi);
-        cache::cache_set(ri, gi, bi, a8, (l, c, h));
+        let (l, c, h) = cache::convert(ri, gi, bi);
         (l, c, h, alpha)
     } else {
         let (l, c, h) = srgb_float_to_oklch(r, g, b);

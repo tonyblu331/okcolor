@@ -51,7 +51,7 @@ pub fn color_to_oklch(input: &str) -> Option<String> {
     let raw = parse::parse_single_color(input.trim())?;
     let (l, c, h, alpha) = math::raw_to_oklch(raw.r, raw.g, raw.b, raw.alpha);
     let mut buf = String::new();
-    format::oklch_to_css(l, c, h, alpha, &mut buf).ok()?;
+    format::oklch_to_css(l, c, h, alpha, &mut buf);
     Some(buf)
 }
 
@@ -70,9 +70,16 @@ pub fn convert_color(input: &str, to_space: &str) -> Option<String> {
     convert::convert(input, space)
 }
 
+fn valid_color(l: f64, c: f64, h: f64) -> bool {
+    (0.0..=1.0).contains(&l) && c.is_finite() && c >= 0.0 && h.is_finite()
+}
+
 /// Check whether an OKLCH coordinate is inside the requested target gamut.
 #[wasm_bindgen]
 pub fn oklch_in_gamut(l: f64, c: f64, h: f64, target_gamut: &str) -> Option<bool> {
+    if !valid_color(l, c, h) {
+        return None;
+    }
     let gamut = gamut::parse_gamut(target_gamut)?;
     Some(gamut::is_in_gamut(gamut::Oklch { l, c, h }, gamut))
 }
@@ -80,24 +87,45 @@ pub fn oklch_in_gamut(l: f64, c: f64, h: f64, target_gamut: &str) -> Option<bool
 /// Find maximum OKLCH chroma for a fixed lightness/hue in the target gamut.
 #[wasm_bindgen]
 pub fn oklch_chroma_max(l: f64, h: f64, target_gamut: &str) -> Option<f64> {
+    if !valid_color(l, 0.0, h) {
+        return None;
+    }
     let gamut = gamut::parse_gamut(target_gamut)?;
     Some(gamut::find_chroma_max(l, h, gamut))
 }
 
 /// Expand OKLCH chroma toward the target gamut boundary.
 #[wasm_bindgen]
-pub fn expand_oklch_chroma(l: f64, c: f64, h: f64, target_gamut: &str, amount: f64) -> Option<String> {
+pub fn expand_oklch_chroma(
+    l: f64,
+    c: f64,
+    h: f64,
+    target_gamut: &str,
+    amount: f64,
+) -> Option<Box<[f64]>> {
+    if !valid_color(l, c, h) || !amount.is_finite() {
+        return None;
+    }
     let gamut = gamut::parse_gamut(target_gamut)?;
     let result = gamut::expand_chroma(gamut::Oklch { l, c, h }, gamut, amount);
-    Some(format_chroma_transform(result))
+    Some(chroma_values(result))
 }
 
 /// Fit OKLCH chroma into the target gamut.
 #[wasm_bindgen]
-pub fn fit_oklch_gamut(l: f64, c: f64, h: f64, target_gamut: &str) -> Option<String> {
+pub fn fit_oklch_gamut(l: f64, c: f64, h: f64, target_gamut: &str) -> Option<Box<[f64]>> {
+    if !valid_color(l, c, h) {
+        return None;
+    }
     let gamut = gamut::parse_gamut(target_gamut)?;
     let result = gamut::fit_gamut(gamut::Oklch { l, c, h }, gamut);
-    Some(format_chroma_transform(result))
+    Some(chroma_values(result))
+}
+
+/// Decode the three bytes of a packed 0xRRGGBB fallback.
+#[wasm_bindgen]
+pub fn srgb_relative_luminance(rgb: u32) -> f64 {
+    math::srgb8_luminance((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
 /// Compute relative luminance from OKLCH via XYZ Y.
@@ -106,16 +134,17 @@ pub fn oklch_relative_luminance(l: f64, c: f64, h: f64) -> f64 {
     gamut::relative_luminance(gamut::Oklch { l, c, h })
 }
 
-fn format_chroma_transform(result: gamut::ChromaTransform) -> String {
-    format!(
-        r#"{{"l":{},"c":{},"h":{},"cMax":{},"inGamut":{},"neutralSkipped":{}}}"#,
+// Internal wire format shared with unpackChroma in TypeScript. Transmit
+// binary64 components directly, avoiding decimal encoding and JSON parsing.
+fn chroma_values(result: gamut::ChromaTransform) -> Box<[f64]> {
+    Box::new([
         result.color.l,
         result.color.c,
         result.color.h,
         result.c_max,
-        result.in_gamut,
-        result.neutral_skipped,
-    )
+        f64::from(result.in_gamut),
+        f64::from(result.neutral_skipped),
+    ])
 }
 
 /// Return the raw scan result struct (for CLI tooling).

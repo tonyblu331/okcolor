@@ -1,3 +1,5 @@
+import { unpackChroma, type WasmChromaTransform } from './chroma.js'
+export type { WasmChromaTransform } from './chroma.js'
 import { accessSync, constants, readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, resolve } from 'node:path'
@@ -43,8 +45,9 @@ let colorToOklchFn: (s: string) => string | null
 let convertColorFn: (s: string, space: string) => string | null
 let oklchInGamutFn: (l: number, c: number, h: number, gamut: string) => boolean | null
 let oklchChromaMaxFn: (l: number, h: number, gamut: string) => number | null
-let expandOklchChromaFn: (l: number, c: number, h: number, gamut: string, amount: number) => string | null
-let fitOklchGamutFn: (l: number, c: number, h: number, gamut: string) => string | null
+let expandOklchChromaFn: typeof import('./okcolor_core.js').expand_oklch_chroma
+let fitOklchGamutFn: typeof import('./okcolor_core.js').fit_oklch_gamut
+let srgbRelativeLuminanceFn: (rgb: number) => number
 let oklchRelativeLuminanceFn: (l: number, c: number, h: number) => number
 
 {
@@ -59,14 +62,9 @@ let oklchRelativeLuminanceFn: (l: number, c: number, h: number) => number
     convertColorFn = glue.convert_color as (s: string, space: string) => string | null
     oklchInGamutFn = glue.oklch_in_gamut as (l: number, c: number, h: number, gamut: string) => boolean | null
     oklchChromaMaxFn = glue.oklch_chroma_max as (l: number, h: number, gamut: string) => number | null
-    expandOklchChromaFn = glue.expand_oklch_chroma as (
-      l: number,
-      c: number,
-      h: number,
-      gamut: string,
-      amount: number,
-    ) => string | null
-    fitOklchGamutFn = glue.fit_oklch_gamut as (l: number, c: number, h: number, gamut: string) => string | null
+    expandOklchChromaFn = glue.expand_oklch_chroma
+    fitOklchGamutFn = glue.fit_oklch_gamut
+    srgbRelativeLuminanceFn = glue.srgb_relative_luminance
     oklchRelativeLuminanceFn = glue.oklch_relative_luminance as (l: number, c: number, h: number) => number
   } catch (e) {
     initError = e instanceof Error ? e : new Error(String(e))
@@ -157,15 +155,6 @@ export function convertColor(input: string, toSpace: string): string | undefined
   return result ?? undefined
 }
 
-export interface WasmChromaTransform {
-  l: number
-  c: number
-  h: number
-  cMax: number
-  inGamut: boolean
-  neutralSkipped: boolean
-}
-
 export function oklchInGamut(l: number, c: number, h: number, gamut: string): boolean | undefined {
   ensureInit()
   return oklchInGamutFn(l, c, h, gamut) ?? undefined
@@ -185,13 +174,18 @@ export function expandOklchChroma(
 ): WasmChromaTransform | undefined {
   ensureInit()
   const result = expandOklchChromaFn(l, c, h, gamut, amount)
-  return result ? JSON.parse(result) as WasmChromaTransform : undefined
+  return unpackChroma(result)
 }
 
 export function fitOklchGamut(l: number, c: number, h: number, gamut: string): WasmChromaTransform | undefined {
   ensureInit()
   const result = fitOklchGamutFn(l, c, h, gamut)
-  return result ? JSON.parse(result) as WasmChromaTransform : undefined
+  return unpackChroma(result)
+}
+
+export function srgbRelativeLuminance(rgb: number): number {
+  ensureInit()
+  return srgbRelativeLuminanceFn(rgb)
 }
 
 export function oklchRelativeLuminance(l: number, c: number, h: number): number {

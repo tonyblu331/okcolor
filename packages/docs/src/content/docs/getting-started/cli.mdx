@@ -107,6 +107,10 @@ Token contrast is role-pair based. A background token can declare its foreground
 
 Reports audit both fallback and P3 targets independently, with keys such as `color.action.primary.fg@srgb` and `color.action.primary.fg@p3`. WCAG 2 AA is the default CI-blocking gate; use the policy flags for AAA or a custom ratio. APCA is advisory and reported as an `lc` value, polarity, and `pass-body`/`pass-large`/`fail` hint.
 
+The compiler measures hex fallbacks from their emitted sRGB bytes and transformed layers from their OKLCH coordinates. Compare ratios at full precision. For example, `#008580` against white measures about 4.49995 and fails AA even when a UI displays 4.50.
+
+Each token reserves its normalized CSS variable and the generated `-oklch` companion. The compiler stops if a name normalizes to an empty suffix or two tokens would overwrite the same property. For example, `brand.blue` and `brand-blue` both produce `--brand-blue`.
+
 Token compiler reports include top-level `schemaVersion: 1`. Pin this in CI before reading nested fields so report-contract changes fail loudly instead of corrupting downstream dashboards.
 
 WCAG policy is build-time only. Use `--wcag2 aa`, `--wcag2 aaa`, or `--min-contrast <ratio>` to change the contrast gate without importing runtime JavaScript into your app.

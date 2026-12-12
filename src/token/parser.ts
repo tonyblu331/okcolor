@@ -1,4 +1,4 @@
-import { isRecord } from './color.js'
+import { clamp01, isRecord } from './color.js'
 import type { TokenParseDiagnostic, TokenParseDiagnosticKind } from './types.js'
 export type { TokenParseDiagnostic, TokenParseDiagnosticKind } from './types.js'
 
@@ -135,8 +135,4 @@ function invalid(
       },
     ],
   }
-}
-
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value))
 }
