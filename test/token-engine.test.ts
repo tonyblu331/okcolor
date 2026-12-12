@@ -876,3 +876,7 @@ it('converts CSS angle units and rejects partial hue matches', () => {
   expect(parseOklchCss('oklch(.5 .1 359.999)')?.h).toBe(0)
   expect(parseOklchCss('oklch(.5 .1 3bad)')).toBeUndefined()
 })
+
+it('retains percentage chroma through the public conversion path', () => {
+  expect(parseColor('oklch(50% 25% .25turn)').oklch).toEqual({ l: 0.5, c: 0.1, h: 90 })
+})
