@@ -32,7 +32,7 @@ pub fn srgb_to_rgb(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
 /// sRGB gamma (0.0–1.0) → CSS `hsl(h s% l%)` / `hsl(h s% l% / a)`.
 pub fn srgb_to_hsl(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
     let (h, s, l) = math::srgb_to_hsl(r, g, b);
-    let h_rounded = (h * 100.0).round() / 100.0;
+    let h_rounded = ((h * 100.0).round() / 100.0).rem_euclid(360.0);
     let s_rounded = (s * 100.0).round() / 100.0;
     let l_rounded = (l * 100.0).round() / 100.0;
     match alpha {
@@ -44,7 +44,7 @@ pub fn srgb_to_hsl(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
 /// sRGB gamma (0.0–1.0) → CSS `hwb(h w% b%)` / `hwb(h w% b% / a)`.
 pub fn srgb_to_hwb(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
     let (h, w, b_) = math::srgb_to_hwb(r, g, b);
-    let h_rounded = (h * 100.0).round() / 100.0;
+    let h_rounded = ((h * 100.0).round() / 100.0).rem_euclid(360.0);
     let w_rounded = (w * 100.0).round() / 100.0;
     let b_rounded = (b_ * 100.0).round() / 100.0;
     match alpha {
@@ -69,7 +69,7 @@ pub fn oklch_to_css(
     let h_rounded = if c_rounded < 0.0002 {
         0.0
     } else {
-        (h * 100.0).round() / 100.0
+        ((h * 100.0).round() / 100.0).rem_euclid(360.0)
     };
 
     match alpha {

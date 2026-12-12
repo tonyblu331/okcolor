@@ -1,3 +1,4 @@
+use super::ScanResult;
 use super::gradient::gradient_at;
 use super::ignore::{find_ignore_ranges, ignored_until};
 use super::sink::{AuditSink, GradientMatch, ScanSink, TransformSink};
@@ -6,46 +7,88 @@ use super::token::{
     find_close_paren, is_word_boundary, skip_modern_function, skip_relative_color_function,
     skip_url_function,
 };
-use super::{ScanResult, count_legacy_indicators, has_legacy_indicators};
+use crate::named::NAMED_PAIRS;
+
+// A compile-time filter for named colors. Hash collisions only trigger a
+// full scan. The authoritative lookup still compares the exact name.
+const fn hash_byte(hash: u32, byte: u8) -> u32 {
+    hash.wrapping_mul(31).wrapping_add((byte | 32) as u32)
+}
+
+static NAMES: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < NAMED_PAIRS.len() {
+        let name = NAMED_PAIRS[i].0.as_bytes();
+        let mut hash = 0;
+        let mut j = 0;
+        while j < name.len() {
+            hash = hash_byte(hash, name[j]);
+            j += 1;
+        }
+        table[(hash >> 5 & 255) as usize] |= 1 << (hash & 31);
+        i += 1;
+    }
+    table
+};
+
+fn has_candidate(bytes: &[u8]) -> bool {
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'#' {
+            return true;
+        }
+        if !bytes[i].is_ascii_alphabetic() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let mut hash = 0;
+        while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+            hash = hash_byte(hash, bytes[i]);
+            i += 1;
+        }
+        if i - start < 3 || !is_word_boundary(bytes, start) {
+            continue;
+        }
+        if NAMES[(hash >> 5 & 255) as usize] & (1 << (hash & 31)) != 0 {
+            return true;
+        }
+        match bytes.get(i) {
+            Some(b'(') if super::token::func_color_type(bytes, start).is_some() => return true,
+            Some(b'-') if gradient_at(bytes, start).is_some() => return true,
+            _ => {}
+        }
+    }
+    false
+}
 
 pub(super) fn scan_transform_impl(input: &str) -> ScanResult {
-    let bytes = input.as_bytes();
-    let has_ignore = bytes
-        .windows(12)
-        .any(|w| w.eq_ignore_ascii_case(b"oklch-ignore"));
-    let indicator_counts = count_legacy_indicators(bytes);
-    if !has_ignore && indicator_counts.is_empty() {
+    if !has_candidate(input.as_bytes()) {
         return ScanResult {
-            css: input.to_string(),
+            css: input.to_owned(),
             ..ScanResult::default()
         };
     }
-
-    scan_impl(
-        input,
-        TransformSink::with_capacity(bytes.len() + indicator_counts.estimated_growth()),
-        has_ignore,
-    )
+    scan_impl(input, TransformSink::with_capacity(input.len()))
 }
 
 pub(super) fn scan_audit_impl(input: &str) -> ScanResult {
-    let bytes = input.as_bytes();
-    let has_ignore = bytes
-        .windows(12)
-        .any(|w| w.eq_ignore_ascii_case(b"oklch-ignore"));
-    if !has_legacy_indicators(bytes) {
+    if !has_candidate(input.as_bytes()) {
         return ScanResult::default();
     }
-
-    scan_impl(input, AuditSink, has_ignore)
+    scan_impl(input, AuditSink)
 }
 
-fn scan_impl<S: ScanSink>(input: &str, mut sink: S, has_ignore: bool) -> ScanResult {
+fn scan_impl<S: ScanSink>(input: &str, mut sink: S) -> ScanResult {
     let bytes = input.as_bytes();
     let len = bytes.len();
     let mut stat = ScanResult::default();
 
-    let ignore_ranges = if has_ignore {
+    let ignore_ranges = if bytes
+        .windows(12)
+        .any(|w| w.eq_ignore_ascii_case(b"oklch-ignore"))
+    {
         find_ignore_ranges(input)
     } else {
         Vec::new()

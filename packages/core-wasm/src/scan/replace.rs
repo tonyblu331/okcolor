@@ -104,16 +104,7 @@ fn match_color_at(
         }
         let close = find_close_paren(bytes, pos)?;
         let body = std::str::from_utf8(&bytes[pos + 1..close]).ok()?;
-        let toks = parse::tokenize_body(body);
-
-        let raw = match kind {
-            "rgb" => parse::parse_rgb(&toks),
-            "hsl" => parse::parse_hsl(&toks),
-            "hwb" => parse::parse_hwb(&toks),
-            "color" => parse::parse_color_srgb(&toks),
-            _ => None,
-        };
-        let raw = raw?;
+        let raw = parse::parse_function(kind, body)?;
         let kind = match kind {
             "rgb" | "color" => ColorKind::Rgb,
             "hsl" => ColorKind::Hsl,

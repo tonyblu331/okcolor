@@ -70,9 +70,16 @@ pub fn convert_color(input: &str, to_space: &str) -> Option<String> {
     convert::convert(input, space)
 }
 
+fn valid_color(l: f64, c: f64, h: f64) -> bool {
+    (0.0..=1.0).contains(&l) && c.is_finite() && c >= 0.0 && h.is_finite()
+}
+
 /// Check whether an OKLCH coordinate is inside the requested target gamut.
 #[wasm_bindgen]
 pub fn oklch_in_gamut(l: f64, c: f64, h: f64, target_gamut: &str) -> Option<bool> {
+    if !valid_color(l, c, h) {
+        return None;
+    }
     let gamut = gamut::parse_gamut(target_gamut)?;
     Some(gamut::is_in_gamut(gamut::Oklch { l, c, h }, gamut))
 }
@@ -80,6 +87,9 @@ pub fn oklch_in_gamut(l: f64, c: f64, h: f64, target_gamut: &str) -> Option<bool
 /// Find maximum OKLCH chroma for a fixed lightness/hue in the target gamut.
 #[wasm_bindgen]
 pub fn oklch_chroma_max(l: f64, h: f64, target_gamut: &str) -> Option<f64> {
+    if !valid_color(l, 0.0, h) {
+        return None;
+    }
     let gamut = gamut::parse_gamut(target_gamut)?;
     Some(gamut::find_chroma_max(l, h, gamut))
 }
@@ -87,6 +97,9 @@ pub fn oklch_chroma_max(l: f64, h: f64, target_gamut: &str) -> Option<f64> {
 /// Expand OKLCH chroma toward the target gamut boundary.
 #[wasm_bindgen]
 pub fn expand_oklch_chroma(l: f64, c: f64, h: f64, target_gamut: &str, amount: f64) -> Option<String> {
+    if !valid_color(l, c, h) || !amount.is_finite() {
+        return None;
+    }
     let gamut = gamut::parse_gamut(target_gamut)?;
     let result = gamut::expand_chroma(gamut::Oklch { l, c, h }, gamut, amount);
     Some(format_chroma_transform(result))
@@ -95,6 +108,9 @@ pub fn expand_oklch_chroma(l: f64, c: f64, h: f64, target_gamut: &str, amount: f
 /// Fit OKLCH chroma into the target gamut.
 #[wasm_bindgen]
 pub fn fit_oklch_gamut(l: f64, c: f64, h: f64, target_gamut: &str) -> Option<String> {
+    if !valid_color(l, c, h) {
+        return None;
+    }
     let gamut = gamut::parse_gamut(target_gamut)?;
     let result = gamut::fit_gamut(gamut::Oklch { l, c, h }, gamut);
     Some(format_chroma_transform(result))

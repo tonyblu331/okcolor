@@ -115,12 +115,7 @@ pub fn raw_to_oklch(r: f64, g: f64, b: f64, alpha: Option<f64>) -> (f64, f64, f6
         && (bi as f64 - b * 255.0).abs() < 1e-6;
 
     if is_exact_u8 {
-        let a8 = alpha.map(|a| (a * 255.0).round() as u8).unwrap_or(255);
-        if let Some((l, c, h)) = cache::cache_get(ri, gi, bi, a8) {
-            return (l, c, h, alpha);
-        }
-        let (l, c, h) = srgb8_to_oklch(ri, gi, bi);
-        cache::cache_set(ri, gi, bi, a8, (l, c, h));
+        let (l, c, h) = cache::convert(ri, gi, bi);
         (l, c, h, alpha)
     } else {
         let (l, c, h) = srgb_float_to_oklch(r, g, b);
