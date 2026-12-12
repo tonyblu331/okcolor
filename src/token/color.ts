@@ -9,7 +9,7 @@ export function parseOklchCss(input: string): Oklch | undefined {
   const scale = unit === 'turn' ? 360 : unit === 'grad' ? 0.9 : unit === 'rad' ? 180 / Math.PI : 1
   const c = Number(match[3]) * (match[4] ? 0.004 : 1)
   const h = Number(match[5]) * scale
-  if (![l, c, h].every(Number.isFinite)) return undefined
+  if (!Number.isFinite(l) || !Number.isFinite(c) || !Number.isFinite(h)) return undefined
   return roundOklch({ l, c, h })
 }
 
@@ -21,7 +21,7 @@ export function parseColor(input: string): ParsedColor {
 }
 
 export function formatOklch(oklch: Oklch, alpha = 1): string {
-  const body = `${round(oklch.l * 100, 2)}% ${round(oklch.c, 5)} ${round(oklch.h, 2)}`
+  const body = `${round(oklch.l * 100, 2)}% ${round(oklch.c, 5)} ${round(normalizeHue(oklch.h), 2) % 360}`
   return alpha < 1 ? `oklch(${body} / ${round(clamp01(alpha), 3)})` : `oklch(${body})`
 }
 
