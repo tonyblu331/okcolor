@@ -1,0 +1,111 @@
+/// Reading and writing single colors.
+namespace okcolor
+
+priv struct Case {
+    from: str
+    space: Space
+    to: str
+}
+
+/// `text` in `space`, or "none" when it is no literal color.
+priv fn converted(text: str, space: Space) -> str {
+    let .Some(color) = parse_color(text) else { return "none" }
+    let out = std.bytes.Bytes.new()
+    color.push(space, mut out)
+    out.to_str() ?? "invalid UTF-8"
+}
+
+priv fn fixed(value: u64, digits: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    push_fixed(mut out, value, digits)
+    out.to_str() ?? "invalid UTF-8"
+}
+
+priv fn oklch_text(lch: [f64; 3], alpha: Option<f64>) -> str {
+    let out = std.bytes.Bytes.new()
+    push_oklch(mut out, lch, alpha)
+    out.to_str() ?? "invalid UTF-8"
+}
+
+test "colors convert between spaces" {
+    let cases: [Case; 37] = [
+        Case { from: "#ff0000", space: .Oklch, to: "oklch(62.8% 0.25768 29.23)" },
+        Case { from: "#ff0000", space: .Evenlch, to: "evenlch(0.53237 0.41892 32.29)" },
+        Case { from: "#ff0000", space: .Evenlab, to: "evenlab(0.53237 0.33574 0.25053)" },
+        Case { from: "#ff0000", space: .Hsl, to: "hsl(0 100% 50%)" },
+        Case { from: "#ff0000", space: .Hwb, to: "hwb(0 0% 0%)" },
+        Case { from: "#ff0000", space: .Rgb, to: "rgb(255 0 0)" },
+        Case { from: "#f00", space: .Hex, to: "#ff0000" },
+        Case { from: "#ff000080", space: .Hex, to: "#ff000080" },
+        Case { from: "#f008", space: .Hex, to: "#ff000088" },
+        Case { from: "#ffffff", space: .Hsl, to: "hsl(0 0% 100%)" },
+        Case { from: "#ffffff", space: .Hwb, to: "hwb(0 100% 0%)" },
+        Case { from: "#000000", space: .Hwb, to: "hwb(0 0% 100%)" },
+        Case { from: "#0000ff", space: .Hsl, to: "hsl(240 100% 50%)" },
+        Case { from: "rgb(255, 0, 0)", space: .Hex, to: "#ff0000" },
+        Case { from: "rgb(100%, 0%, 0%)", space: .Hex, to: "#ff0000" },
+        Case { from: "rgba(255, 0, 0, 0.5)", space: .Rgb, to: "rgb(255 0 0 / 0.5)" },
+        Case { from: "RGB(255 0 0 / 50%)", space: .Rgb, to: "rgb(255 0 0 / 0.5)" },
+        Case { from: "hsl(0 100% 50% / 0.5)", space: .Hex, to: "#ff000080" },
+        Case { from: "hsl(.5turn 100% 50%)", space: .Hex, to: "#00ffff" },
+        Case { from: "hsl(-120deg 100% 50%)", space: .Hex, to: "#0000ff" },
+        Case { from: "hwb(0 20% 30%)", space: .Hex, to: "#b33333" },
+        Case { from: "hwb(0 100% 0%)", space: .Hex, to: "#ffffff" },
+        Case { from: "color(srgb 1 0 0 / 0.5)", space: .Hex, to: "#ff000080" },
+        Case { from: " RebeccaPurple ", space: .Hex, to: "#663399" },
+        Case { from: "oklch(62.796% 0.25768 29.2339)", space: .Hex, to: "#ff0000" },
+        Case { from: "oklch(0.62796 0.25768 29.2339)", space: .Hsl, to: "hsl(0 100% 50%)" },
+        Case { from: "oklch(100% 0 0)", space: .Hex, to: "#ffffff" },
+        Case { from: "oklch(0% 0 0)", space: .Hex, to: "#000000" },
+        Case { from: "evenlch(0.53237 0.41892 32.29)", space: .Hex, to: "#ff0000" },
+        Case { from: "evenlch(0.5, 0.1, 20)", space: .Hex, to: "#8e7071" },
+        Case { from: "evenlch(.5 .1 20 / none)", space: .Hex, to: "#8e707100" },
+        Case { from: "evenlch(0 .3 20)", space: .Hex, to: "#000000" },
+        Case { from: "evenlch(-1 .1 20)", space: .Hex, to: "#000000" },
+        Case { from: "evenlch(1 .1 20)", space: .Hex, to: "#ffffff" },
+        Case { from: "rgb(1 2 3 / 2.512341003e-7)", space: .Rgb, to: "rgb(1 2 3 / 0.0000002512341003)" },
+        Case { from: "#ff00008a", space: .Rgb, to: "rgb(255 0 0 / 0.5411764705882353)" },
+        Case { from: "#ff000001", space: .Rgb, to: "rgb(255 0 0 / 0.00392156862745098)" },
+    ]
+    for c in cases { assert converted(c.from, c.space) == c.to }
+}
+
+test "what is no literal color is refused" {
+    let refused: [str; 22] = [
+        "", "not-a-color", "transparent", "currentcolor", "#ff", "#fffff", "#ggg", "#ff00001", "red blue", "rgb(1 2)",
+        "rgb(1 2 3", "rgb(1 2 3) x", "rgb(from red r g b)", "rgb(var(--a) 1 2)", "rgb(calc(1) 1 2)", "oklch(0.5 0.1)",
+        "rgb(1 2 3 / 0x1234567890)", "rgb(1 2 3 / 1e309)", "rgb(1 2 3 / 2.0.0)", "rgb(1 2 3 / 1e-)", "rgb(1 2 3 / .)",
+        "color(display-p3 1 0 0)",
+    ]
+    for text in refused { assert converted(text, .Hex) == "none" }
+}
+
+test "every color name is found in any case" {
+    for entry in NAMES {
+        assert named_color(entry.name) == .Some(entry.rgb)
+        assert named_color(entry.name.upper()) == .Some(entry.rgb)
+    }
+    assert named_color("gray") == named_color("grey")
+    for word in ["transparent", "re", "redd", "r\x05d", ""] { assert named_color(word) is .None }
+}
+
+test "decimals are written without trailing zeros" {
+    assert fixed(0, 4) == "0"
+    assert fixed(5, 0) == "5"
+    assert fixed(10, 0) == "10"
+    assert fixed(1, 4) == "0.0001"
+    assert fixed(10_000, 4) == "1"
+    assert fixed(36_000, 2) == "360"
+    assert fixed(12_050, 2) == "120.5"
+    assert fixed(4_294_967_296, 5) == "42949.67296"
+    assert fixed(18_446_744_073_709_551_615, 0) == "18446744073709551615"
+}
+
+test "OKLCH output is rounded the way browsers read it" {
+    assert oklch_text([0.5, 0.2, 180.0], .None) == "oklch(50% 0.2 180)"
+    assert oklch_text([0.001, 0.0002, 359.999], .Some(0.0001)) == "oklch(0.1% 0.0002 0 / 0.0001)"
+    assert oklch_text([0.5, 0.0001, 45.0], .None) == "oklch(50% 0.0001 0)"
+    assert oklch_text([0.12345, 0.2, 180.0], .None) == "oklch(12.35% 0.2 180)"
+    assert oklch_text([1.0, 0.0, 0.0], .Some(0.0)) == "oklch(100% 0 0 / 0)"
+    assert oklch_text([0.5, 0.2, 180.0], .Some(0.123456)) == "oklch(50% 0.2 180 / 0.1235)"
+}

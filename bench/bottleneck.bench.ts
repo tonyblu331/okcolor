@@ -1,7 +1,7 @@
 import { describe, bench } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { transformCss, auditCss, colorToOklch } from '../src/wasm.js'
+import { transformCss, auditCss, convertColor } from '../src/wasm.js'
 import { okColor } from '../src/vite.js'
 
 // ── Fixtures ──────────────────────────────────────────────────────────────
@@ -44,11 +44,11 @@ describe('Gradient throughput', () => {
 })
 
 describe('Single color operations', () => {
-  bench('single hex -> oklch', () => colorToOklch('#ff0000'))
-  bench('single rgb -> oklch', () => colorToOklch('rgb(255, 0, 0)'))
-  bench('single hsl -> oklch', () => colorToOklch('hsl(0, 100%, 50%)'))
-  bench('single named -> oklch', () => colorToOklch('rebeccapurple'))
-  bench('single modern (pass-through)', () => colorToOklch('oklch(50% 0.2 180)'))
+  bench('single hex -> oklch', () => convertColor('#ff0000', 'oklch'))
+  bench('single rgb -> oklch', () => convertColor('rgb(255, 0, 0)', 'oklch'))
+  bench('single hsl -> oklch', () => convertColor('hsl(0, 100%, 50%)', 'oklch'))
+  bench('single named -> oklch', () => convertColor('rebeccapurple', 'oklch'))
+  bench('single modern (pass-through)', () => convertColor('oklch(50% 0.2 180)', 'oklch'))
 })
 
 describe('Audit benchmarks', () => {

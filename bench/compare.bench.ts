@@ -1,5 +1,5 @@
 import { describe, bench } from 'vitest'
-import { transformCss, colorToOklch, auditCss } from '../src/wasm.js'
+import { transformCss, convertColor, auditCss } from '../src/wasm.js'
 
 let culori: any, Color: any
 try { culori = await import('culori') } catch { /* optional peer comparison */ }
@@ -52,12 +52,12 @@ function colorjsTransform(src: string) {
 
 describe('okcolor — per-color', () => {
   for (const c of colors) {
-    bench(`okcolor: ${c}`, () => colorToOklch(c))
+    bench(`okcolor: ${c}`, () => convertColor(c, 'oklch'))
   }
 })
 
 describe('okcolor cached — #ff0000 × 100', () => {
-  bench('okcolor cached', () => { for (let i = 0; i < 100; i++) colorToOklch('#ff0000') })
+  bench('okcolor cached', () => { for (let i = 0; i < 100; i++) convertColor('#ff0000', 'oklch') })
 })
 
 describe('Culori — per-color', () => {

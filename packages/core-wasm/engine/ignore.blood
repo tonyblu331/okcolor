@@ -1,0 +1,97 @@
+/// Lines that a comment excludes from conversion.
+namespace okcolor
+
+pub const IGNORE_COMMENT: str = "oklch-ignore"
+
+@derive(Copy)
+pub struct Range {
+    pub from: u64
+    pub to: u64
+}
+
+/// How far a search for `IGNORE_COMMENT` may jump when its window ends in a
+/// byte (Horspool). Most bytes are not in it and skip its whole length.
+priv fn build_jumps() -> [u8; 256] {
+    let n = IGNORE_COMMENT.len()
+    let table: [u8; 256] = [n.to_u8(); 256]
+    for i: u64 in 0..n - 1 {
+        let b = IGNORE_COMMENT.byte(i)
+        let jump = (n - 1 - i).to_u8()
+        table[b.to_u64()] = jump
+        if okcolor.css.is_letter(b) { table[(b - 32).to_u64()] = jump }
+    }
+    table
+}
+
+priv const JUMPS: [u8; 256] = build_jumps()
+
+/// Where `marker` first occurs. Without one it is `IGNORE_COMMENT` in any
+/// letter case.
+priv fn find_marker(src: [u8], from: u64, to: u64, marker: [u8]) -> Option<u64> {
+    let any_case = marker.len() == 0
+    let needle: [u8] = if any_case { IGNORE_COMMENT } else { marker }
+    let n = needle.len()
+    let i = from
+    while i + n <= to {
+        let b = src[i + n - 1]
+        if any_case {
+            if b | 32 == 'e' && same_word(src[i..i + n], needle) { return .Some(i) }
+            i += JUMPS[b.to_u64()].to_u64()
+        } else {
+            if b == needle[n - 1] && same_bytes(src[i..i + n], needle) { return .Some(i) }
+            i += 1
+        }
+    }
+    .None
+}
+
+priv fn same_bytes(a: [u8], b: [u8]) -> bool {
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+/// Every line with the marker inside a comment, in order.
+pub fn ignored_lines(src: [u8], marker: [u8]) -> Vec<Range> {
+    let ranges: Vec<Range> = []
+    let n = src.len()
+    if find_marker(src, 0, n, marker) is .None { return ranges }
+    let i: u64 = 0
+    while i < n {
+        match okcolor.css.class_of(src[i]) {
+            .Quote => i = okcolor.css.string_end(src, i, n),
+            .Letter => {
+                let end = okcolor.css.ident_end(src, i, n)
+                if same_word(src[i..end], "url") {
+                    let open = okcolor.css.skip_space(src, end, n)
+                    if open < n && src[open] == '(' {
+                        if okcolor.css.close_paren(src, open, n, true) is .Some(close) { end = close }
+                    }
+                }
+                i = end
+            }
+            .Slash => {
+                if !okcolor.css.at_comment(src, i, n) {
+                    i += 1
+                    continue
+                }
+                let end = okcolor.css.comment_end(src, i, n)
+                while find_marker(src, i, end, marker) is .Some(at) {
+                    let from = at
+                    while from > 0 && src[from - 1] != '\n' { from -= 1 }
+                    let to = at
+                    while to < n && src[to] != '\n' { to += 1 }
+                    let to = if to < n { to + 1 } else { n }
+                    let known = ranges.len()
+                    if known == 0 || ranges[known - 1].to < to { ranges.push(Range { from, to }) }
+                    if to >= end { break }
+                    i = to
+                }
+                i = end
+            }
+            _ => i += 1,
+        }
+    }
+    ranges
+}

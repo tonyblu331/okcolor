@@ -12,7 +12,7 @@ describe('WASM initialization errors', () => {
       const actual = await importOriginal<typeof import('node:fs')>()
       return {
         ...actual,
-        accessSync: () => {
+        readFileSync: () => {
           const error = new Error('permission denied')
           ;(error as NodeJS.ErrnoException).code = 'EACCES'
           throw error

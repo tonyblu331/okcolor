@@ -151,7 +151,7 @@ The conversion engine's output matches W3C CSS Color Module Level 4 reference va
 
 ## Gradient handling
 
-Gradients are special. Without an interpolation hint, browsers interpolate in sRGB space — which produces muddy, desaturated midpoints. okcolor injects `in oklch` into every gradient, ensuring perceptually uniform interpolation:
+Gradients are special. Without an interpolation hint, browsers interpolate in sRGB space — which produces muddy, desaturated midpoints. okcolor makes gradients follow [Evenlab](https://meetevenlab.vercel.app) blending. It injects `in oklab`, the closest native space, and adds color stops where the two differ visibly:
 
 <TerminalDemo scenario="gradient" />
 
@@ -161,9 +161,9 @@ Gradients are special. Without an interpolation hint, browsers interpolate in sR
   background: linear-gradient(#f00, #00f);
 }
 
-/* Output — note the injected interpolation hint */
+/* Output — note the interpolation hint and the added stops */
 .card {
-  background: linear-gradient(in oklch, oklch(62.8% 0.25768 29.23), oklch(45.2% 0.31321 264.05));
+  background: linear-gradient(in oklab, oklch(62.8% 0.25768 29.23), oklch(59.69% 0.18506 21.53) 12.5%, oklch(56.92% 0.13775 9.68) 25%, oklch(51.96% 0.10401 331.68) 50%, oklch(47.65% 0.15327 292.38) 75%, oklch(45.98% 0.21381 277.7) 87.5%, oklch(45.2% 0.31321 264.05));
 }
 ```
 
@@ -228,7 +228,7 @@ Already-annotated gradients (`in oklch` or `in oklab`) are left untouched.
         <code>linear-gradient(red, blue)</code>
       </td>
       <td>
-        Yes (injects <code>in oklch</code>)
+        Yes (injects <code>in oklab</code> and color stops)
       </td>
     </tr>
     <tr>

@@ -1,0 +1,76 @@
+/// Chroma limits of OKLCH colors in sRGB and Display P3.
+namespace okcolor
+
+@derive(Copy, Eq)
+pub enum Gamut {
+    Srgb
+    DisplayP3
+}
+
+priv const EPSILON: f64 = 0.000001
+priv const NEUTRAL_CHROMA: f64 = 0.02
+
+priv const LMS_TO_XYZ: [[f64; 3]; 3] = [
+    [1.2268798733741557, -0.5578149965554813, 0.28139105017721583],
+    [-0.04057576262431372, 1.1122868293970594, -0.07171106666151701],
+    [-0.07637294974672142, -0.4214933239627914, 1.5869240244272418],
+]
+priv const XYZ_TO_P3: [[f64; 3]; 3] = [
+    [2.493496911941425, -0.9313836179191239, -0.40271078445071684],
+    [-0.8294889695615747, 1.7626640603183463, 0.023624685841943577],
+    [0.03584583024378447, -0.07617238926804182, 0.9568845240076872],
+]
+
+/// The outcome of a chroma change. Lightness and hue never move.
+@derive(Copy)
+pub struct Fitted {
+    pub chroma: f64
+    pub chroma_max: f64
+    pub in_gamut: bool
+    pub neutral_skipped: bool = false
+}
+
+pub fn in_gamut(lch: [f64; 3], gamut: Gamut) -> bool {
+    let lms = oklab_to_lms(from_polar(lch))
+    let rgb = match gamut {
+        .Srgb => times(LMS_TO_RGB, lms),
+        .DisplayP3 => times(XYZ_TO_P3, times(LMS_TO_XYZ, lms)),
+    }
+    let low = std.f64.min(rgb[0], std.f64.min(rgb[1], rgb[2]))
+    let high = std.f64.max(rgb[0], std.f64.max(rgb[1], rgb[2]))
+    low >= -EPSILON && high <= 1.0 + EPSILON
+}
+
+/// The highest chroma on the five-decimal grid okcolor prints, so rounding
+/// never crosses the boundary.
+pub fn chroma_max(l: f64, h: f64, gamut: Gamut) -> f64 {
+    if l <= 0.0 || l >= 1.0 { return 0.0 }
+    let low: u64 = 0
+    let high: u64 = 50_000
+    while high - low > 1 {
+        let mid = (low + high) / 2
+        if in_gamut([l, mid.to_f64() / 100_000.0, h], gamut) { low = mid } else { high = mid }
+    }
+    low.to_f64() / 100_000.0
+}
+
+/// Moves chroma toward the gamut boundary by `amount`, from 0 to 1.
+pub fn expand_chroma(lch: [f64; 3], gamut: Gamut, amount: f64) -> Fitted {
+    let limit = chroma_max(lch[0], lch[2], gamut)
+    let c = lch[1]
+    if c < NEUTRAL_CHROMA {
+        return Fitted { chroma: c, chroma_max: limit, in_gamut: in_gamut(lch, gamut), neutral_skipped: true }
+    }
+    let chroma = std.f64.min(c + unit(amount) * std.f64.max(limit - c, 0.0), limit)
+    Fitted { chroma, chroma_max: limit, in_gamut: in_gamut([lch[0], chroma, lch[2]], gamut) }
+}
+
+/// Lowers chroma until the color fits.
+pub fn fit_chroma(lch: [f64; 3], gamut: Gamut) -> Fitted {
+    let limit = chroma_max(lch[0], lch[2], gamut)
+    let chroma = if in_gamut(lch, gamut) { lch[1] } else { std.f64.min(lch[1], limit) }
+    Fitted { chroma, chroma_max: limit, in_gamut: in_gamut([lch[0], chroma, lch[2]], gamut) }
+}
+
+/// Relative luminance of an OKLCH color.
+pub fn oklch_luminance(lch: [f64; 3]) -> f64 { unit(times(LMS_TO_XYZ, oklab_to_lms(from_polar(lch)))[1]) }

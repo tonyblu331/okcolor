@@ -26,7 +26,7 @@ permissions:
 jobs:
   prepare-release:
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.bump.outputs.tag }}
     permissions:
@@ -54,38 +54,23 @@ jobs:
     name: Test
     needs: [prepare-release]
     if: always() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
-      - run: npm ci
-      - run: npx tsc --noEmit
+      - uses: ./.github/actions/setup
+      - run: npm run test:engine
       - run: npm run build
       - run: npm run test
 
   publish-npm:
     name: Publish to npm
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup
         with:
-          node-version: 22
-          cache: npm
           registry-url: 'https://registry.npmjs.org'
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
-      - run: npm ci
       - run: npm run build
       - run: npm publish --provenance
         env:
@@ -94,22 +79,15 @@ jobs:
   publish-gh:
     name: Publish to GitHub Packages
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup
         with:
-          node-version: 22
-          cache: npm
           registry-url: 'https://npm.pkg.github.com'
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
-      - run: npm ci
       - run: npm run build
       - run: npm publish
         env:
@@ -119,7 +97,7 @@ jobs:
     name: GitHub Release
     needs: [test, publish-npm, prepare-release]
     if: always() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Determine tag

@@ -6,6 +6,7 @@ on:
     paths:
       - 'packages/docs/**'
       - 'src/**'
+      - 'packages/core-wasm/**'
       - '.github/workflows/deploy-docs.yml'
   workflow_dispatch:
 
@@ -20,19 +21,13 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Setup
+        uses: ./.github/actions/setup
 
       - name: Install docs dependencies
         run: cd packages/docs && npm ci
@@ -56,7 +51,7 @@ jobs:
 
   deploy:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

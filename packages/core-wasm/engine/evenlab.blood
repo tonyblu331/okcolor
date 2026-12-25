@@ -1,0 +1,199 @@
+/// Evenlab 0.1: conversions, gamut fitting and gradient blending.
+///
+/// Ported from https://meetevenlab.vercel.app (evenlab.js).
+/// SPDX-License-Identifier: MIT. Copyright (c) 2026 The Evenlab authors.
+/// The full notice is in THIRD_PARTY_NOTICES.md.
+namespace okcolor.evenlab
+
+/// Linear sRGB to [l, y, s]. Every row maps white to 1.
+priv const TO_LYS: [[f64; 3]; 3] = [
+    [0.425051145083, 0.523760442886, 0.051188412029],
+    [0.212639005871, 0.715168678767, 0.072192315360],
+    [0.071553625417, 0.266547804043, 0.661898570539],
+]
+priv const FROM_LYS: [[f64; 3]; 3] = [
+    [3.713295097574, -2.723132836035, 0.009837738461],
+    [-1.108607428361, 2.270514136623, -0.161906708262],
+    [0.045017696709, -0.619959837533, 1.574942140823],
+]
+
+// Opponent matrix, applied to [f(l) - f(y), f(y) - f(s)].
+priv const A00: f64 = 3.935
+priv const A01: f64 = -0.6056
+priv const A10: f64 = 0.2014
+priv const A11: f64 = 1.881
+priv const DET: f64 = A00 * A11 - A01 * A10
+
+// Open chroma c is squeezed to C = GAIN * c / (1 + SQUEEZE * c).
+priv const GAIN: f64 = 1.3
+priv const SQUEEZE: f64 = 1.5
+
+/// Channel overshoot that is rounding noise rather than an unshowable color.
+priv const TOLERANCE: f64 = 1.0e-4
+
+/// Largest OKLab distance between a blend and what the browser shows for it.
+priv const MAX_BLEND_ERROR: f64 = 0.01
+
+/// The CIELAB curve and its inverse.
+priv fn f(t: f64) -> f64 {
+    if t > 216.0 / 24389.0 { okcolor.cube_root(t) } else { t * (841.0 / 108.0) + 4.0 / 29.0 }
+}
+
+@inline
+priv fn f_inverse(u: f64) -> f64 {
+    if u > 6.0 / 29.0 { u * u * u } else { (u - 4.0 / 29.0) * (108.0 / 841.0) }
+}
+
+/// Factor that undoes the squeeze. Bounded, so any chroma gives some color.
+@inline
+priv fn opening(chroma: f64) -> f64 { 1.0 / std.f64.max(GAIN - SQUEEZE * chroma, 0.1) }
+
+@inline
+priv fn chroma_of(lab: [f64; 3]) -> f64 { std.f64.sqrt(lab[1] * lab[1] + lab[2] * lab[2]) }
+
+pub fn from_linear(rgb: [f64; 3]) -> [f64; 3] {
+    let v = okcolor.times(TO_LYS, rgb)
+    let y = f(v[1])
+    let ly = f(v[0]) - y
+    let ys = y - f(v[2])
+    let a = A00 * ly + A01 * ys
+    let b = A10 * ly + A11 * ys
+    let k = GAIN / (1.0 + SQUEEZE * std.f64.sqrt(a * a + b * b))
+    [1.16 * y - 0.16, a * k, b * k]
+}
+
+@inline
+priv fn to_linear(lab: [f64; 3]) -> [f64; 3] {
+    let y = (lab[0] + 0.16) / 1.16
+    let k = opening(chroma_of(lab)) / DET
+    let a = lab[1] * k
+    let b = lab[2] * k
+    okcolor.times(FROM_LYS, [f_inverse(y + A11 * a - A01 * b), f_inverse(y), f_inverse(y + A10 * a - A00 * b)])
+}
+
+@inline
+priv fn shows(rgb: [f64; 3], slack: f64) -> bool {
+    rgb[0] >= -slack && rgb[1] >= -slack && rgb[2] >= -slack && rgb[0] <= 1.0 + TOLERANCE && rgb[1] <= 1.0 + TOLERANCE &&
+        rgb[2] <= 1.0 + TOLERANCE
+}
+
+/// Linear sRGB of a color. What sRGB cannot show loses chroma at the same
+/// lightness, so its luminance and contrast stay as written.
+pub fn fit(lab: [f64; 3]) -> [f64; 3] {
+    let l = lab[0]
+    if !(l > 0.0) { return [0.0, 0.0, 0.0] }
+    if l >= 1.0 { return [1.0, 1.0, 1.0] }
+    // Near black the usual tolerance would be a visible share of the color.
+    let slack = std.f64.min(TOLERANCE, 0.05 * f_inverse((l + 0.16) / 1.16))
+    let rgb = to_linear(lab)
+    if !shows(rgb, slack) {
+        // No color reaches a chroma of 1. Starting there bounds the search.
+        let low = 0.0
+        let high = 1.0 / std.f64.max(chroma_of(lab), 1.0)
+        for _i: u64 in 0..24 {
+            let k = (low + high) / 2.0
+            if shows(to_linear([l, lab[1] * k, lab[2] * k]), slack) { low = k } else { high = k }
+        }
+        rgb = to_linear([l, lab[1] * low, lab[2] * low])
+    }
+    [okcolor.unit(rgb[0]), okcolor.unit(rgb[1]), okcolor.unit(rgb[2])]
+}
+
+pub fn to_rgb(lab: [f64; 3]) -> [f64; 3] {
+    let rgb = fit(lab)
+    [okcolor.to_gamma(rgb[0]), okcolor.to_gamma(rgb[1]), okcolor.to_gamma(rgb[2])]
+}
+
+// ── Evenlch ────────────────────────────────────────────────────────────
+
+/// How far a perceived hue lies from its angle in the a-b plane, in radians.
+priv fn hue_offset(q: f64, w: f64, hue: f64) -> f64 {
+    let (sin, cos) = std.f64.sin_cos(hue)
+    let bump = std.f64.exp(-4.0 * (1.0 + sin))
+    q * (-0.0292 - 0.1398 * cos - 0.0754 * sin - 0.5594 * bump) +
+        w * (0.0557 - 0.0988 * cos - 0.2376 * sin + 0.1603 * bump)
+}
+
+/// The share of the offset that grows with chroma.
+priv fn hue_pull(chroma: f64) -> f64 {
+    let open = chroma * opening(chroma)
+    open / (1.0 + open)
+}
+
+/// [L, C, h in degrees] to [L, a, b].
+pub fn from_lch(lch: [f64; 3]) -> [f64; 3] {
+    let hue = lch[2] * (okcolor.PI / 180.0)
+    let (sin, cos) = std.f64.sin_cos(hue - hue_offset(hue_pull(lch[1]), lch[0] - 0.5, hue))
+    [lch[0], lch[1] * cos, lch[1] * sin]
+}
+
+/// [L, a, b] to [L, C, h in degrees]. Grays have no hue and get 0.
+pub fn to_lch(lab: [f64; 3]) -> [f64; 3] {
+    let c = chroma_of(lab)
+    if c < 1.0e-6 { return [lab[0], 0.0, 0.0] }
+    let angle = std.f64.atan2(lab[2], lab[1])
+    let q = hue_pull(c)
+    let hue = angle
+    // The offset changes slowly with hue, so this contracts to the solution.
+    for _i: u64 in 0..32 {
+        let next = angle + hue_offset(q, lab[0] - 0.5, hue)
+        let moved = (next - hue).abs()
+        hue = next
+        if moved < 1.0e-12 { break }
+    }
+    let degrees = hue * (180.0 / okcolor.PI)
+    [lab[0], c, degrees - 360.0 * std.f64.floor(degrees / 360.0)]
+}
+
+// ── Blending ───────────────────────────────────────────────────────────
+
+/// One added gradient stop: its share of the second color and its OKLab value.
+@derive(Copy)
+pub struct Blend {
+    pub share: f64
+    pub oklab: [f64; 3]
+}
+
+@inline
+priv fn mix(p: [f64; 3], q: [f64; 3], t: f64) -> [f64; 3] {
+    [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t]
+}
+
+priv fn blend_at(p: [f64; 3], q: [f64; 3], t: f64) -> [f64; 3] { okcolor.linear_to_oklab(fit(mix(p, q, t))) }
+
+/// Whether the browser's straight OKLab line from `a` to `b` passes `wanted`.
+@inline
+priv fn close(a: [f64; 3], b: [f64; 3], k: f64, wanted: [f64; 3]) -> bool {
+    let shown = mix(a, b, k)
+    let x = shown[0] - wanted[0]
+    let y = shown[1] - wanted[1]
+    let z = shown[2] - wanted[2]
+    x * x + y * y + z * z <= MAX_BLEND_ERROR * MAX_BLEND_ERROR
+}
+
+/// Collects the stops with which the browser's OKLab blend follows the
+/// straight Evenlab line from `p` to `q`, in order.
+pub fn blend(p: [f64; 3], q: [f64; 3], mut stops: Vec<Blend>) {
+    split(p, q, 0.0, 1.0, blend_at(p, q, 0.0), blend_at(p, q, 0.5), blend_at(p, q, 1.0), mut stops)
+}
+
+priv fn split(
+    p: [f64; 3],
+    q: [f64; 3],
+    t0: f64,
+    t1: f64,
+    a: [f64; 3],
+    m: [f64; 3],
+    b: [f64; 3],
+    mut stops: Vec<Blend>,
+) {
+    if t1 - t0 < 0.1 { return }
+    let quarter = (t1 - t0) / 4.0
+    let first = blend_at(p, q, t0 + quarter)
+    let third = blend_at(p, q, t1 - quarter)
+    if close(a, b, 0.5, m) && close(a, b, 0.25, first) && close(a, b, 0.75, third) { return }
+    let middle = (t0 + t1) / 2.0
+    split(p, q, t0, middle, a, first, m, mut stops)
+    stops.push(Blend { share: middle, oklab: m })
+    split(p, q, middle, t1, m, third, b, mut stops)
+}

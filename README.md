@@ -8,10 +8,10 @@
 Frontend-first, build-time color modernizer for **Vite** and Vite-based frameworks. Converts legacy Hex, RGB, HSL, HWB, and named colors to perceptually uniform **OKLCH** during your build. The normal app path has zero runtime overhead and ships no okcolor runtime code.
 
 - **Vite-first DX** — drop in `okColor()` and modernize app CSS without runtime code
-- **Rust/WASM engine** — ~72 KB npm package, ~96 KB optimized WASM
+- **WASM engine** — written in Blood, under 100 KB
 - **Standards-aligned OKLCH conversion** — based on Ottosson 2020 and CSS Color 4
 - **Idempotent** — second pass is a no-op
-- **Cache** — 4096-slot direct-mapped: `#ff0000`, `rgb(255,0,0)`, and `red` hit the same slot
+- **Agent-friendly CLI** — `okcolor help --format json` describes every command, option and exit code
 - **Framework-aware scanning** — handles Vite virtual CSS modules, Vue/Astro/Svelte-style embedded styles, symlinked CSS trees, and CSS escape edge cases
 - **Token compiler** — converts sRGB design tokens into fallback-first CSS with optional Display P3 OKLCH expansion
 - **Pair-based contrast reports** — audits declared foreground/background token pairs for WCAG 2 in both fallback and P3 targets, defaulting to AA with build-time overrides for AAA or custom ratios
@@ -98,6 +98,7 @@ npx @tonybonet/okcolor check ./src --max-legacy-colors=10
 npx @tonybonet/okcolor scope ./src
 
 # Convert a single color
+npx @tonybonet/okcolor convert "#ff5a00"            # evenlch(0.60406 0.38736 42.28)
 npx @tonybonet/okcolor convert "#ff5a00" --to oklch
 
 # Compile color tokens with P3 enhancement
@@ -120,7 +121,7 @@ const result = transformCss(`
 // .btn { color: oklch(62.8% 0.25768 29.23); }
 
 const stats = auditCss(source)
-console.log(stats.legacy_count) // number of legacy colors
+console.log(stats.legacyCount) // number of legacy colors
 ```
 
 ### Advanced: browser UI adapter
@@ -128,11 +129,11 @@ console.log(stats.legacy_count) // number of legacy colors
 Use this only when you intentionally ship a color picker, inspector, playground, or docs demo. Build-time Vite usage remains the recommended app path.
 
 ```ts
-import { colorToOklch, initOkColorBrowser, transformCss } from '@tonybonet/okcolor/browser'
+import { loadOkColor } from '@tonybonet/okcolor/browser'
 
-await initOkColorBrowser()
+const { convertColor, transformCss } = await loadOkColor()
 
-console.log(colorToOklch('#ff5a00'))
+console.log(convertColor('#ff5a00', 'oklch'))
 console.log(transformCss('.btn { color: #ff5a00; }'))
 ```
 
@@ -166,10 +167,21 @@ The generated CSS keeps sRGB fallback values first, then emits guarded Display P
 | `rgb(255, 0, 0)`             | `oklch(62.8% 0.25768 29.23)`                                                         |
 | `hsl(0, 100%, 50%)`          | `oklch(62.8% 0.25768 29.23)`                                                         |
 | `hwb(0 0% 0%)`               | `oklch(62.8% 0.25768 29.23)`                                                         |
+| `evenlch(.62 .15 250)`       | `oklch(67.06% 0.05377 244.69)`                                                       |
 | `red`                        | `oklch(62.8% 0.25768 29.23)`                                                         |
-| `linear-gradient(red, blue)` | `linear-gradient(in oklch, oklch(62.8% 0.25768 29.23), oklch(45.2% 0.31321 264.05))` |
+| `linear-gradient(red, blue)` | `linear-gradient(in oklab, oklch(62.8% 0.25768 29.23), oklch(59.69% 0.18506 21.53) 12.5%, oklch(56.92% 0.13775 9.68) 25%, oklch(51.96% 0.10401 331.68) 50%, oklch(47.65% 0.15327 292.38) 75%, oklch(45.98% 0.21381 277.7) 87.5%, oklch(45.2% 0.31321 264.05))` |
 
 Modern colors (`oklch()`, `oklab()`, `color(display-p3 ...)`, `color-mix()`, `light-dark()`) pass through untouched.
+
+## Evenlab
+
+[Evenlab](https://meetevenlab.vercel.app) is a color space in which one lightness means one contrast, whatever the hue. Evenlch is the same space written as lightness, chroma and hue.
+
+- **Write it in your CSS.** `evenlch(.62 .15 250)` and `evenlab(.5 -.1 .1 / 50%)` compile to `oklch()`. Browsers cannot read either function, so the values must be literal. The Vite plugin warns about calls with `var()`, `calc()` or `from`.
+- **Convert with it.** `okcolor convert` and `convertColor()` return `evenlch()` unless you name another space.
+- **Gradients follow it.** okcolor adds the color stops that make the browser's blend match Evenlab's, and `in oklab` between them. A gradient that already names an interpolation space keeps it and gets no stops. Where positions are only known in the browser (`var()`, `calc()`, mixed units, color hints), only `in oklab` is added.
+
+Colors that sRGB cannot show lose chroma and keep their lightness. The Evenlab helpers for shades, charts and text color are not part of okcolor.
 
 ## What gets transformed
 
@@ -209,44 +221,24 @@ You can also provide a custom ignore marker through the JS API. okcolor shields 
 
 ## Benchmarks
 
-See the [paired WASM results](NEXT_STEPS.md#measurements) for the current branch. Earlier throughput measurements follow.
-
-| Metric                           | Result                      |
-| -------------------------------- | --------------------------- |
-| Transform, 1.3 KB CSS            | ~17,239 ops/sec             |
-| Transform, 12 KB CSS             | ~1,333 ops/sec              |
-| Transform, 100 KB CSS            | ~230 ops/sec                |
-| Audit, 100 KB CSS                | ~349 ops/sec                |
-| Whole-file transform vs color.js | ~2.1× faster in this run    |
-| Fast path, no legacy colors      | ~7,212 ops/sec on 50 KB CSS |
-
-Benchmarks are workload-sensitive. Run them on your machine:
-
 ```bash
 npm run bench
+node bench/compare-builds.mjs before.wasm after.wasm complex.css   # two engine builds
 ```
 
-Measured locally on Windows, Node.js 26. The full pipeline (scan, parse, gamma decode, matrix, cache, format) runs in a single WASM-backed pass. okcolor prioritizes correctness around CSS comments, strings, selectors, gradients, embedded styles, and Vite virtual modules; raw micro-benchmarks against libraries that do not scan full CSS are not apples-to-apples.
+Speed depends on the stylesheet, so measure your own. The [benchmarks page](https://tonyblu331.github.io/okcolor/reference/benchmarks/) has current numbers.
 
 ## Development
 
 ```bash
+npm run build        # the engine and the package
 npm test
+npm run test:engine  # the engine's own tests
 npm run lint
-cargo fmt --manifest-path packages/core-wasm/Cargo.toml --check
-cargo clippy --manifest-path packages/core-wasm/Cargo.toml -- -D warnings
-npm run build
 npm pack --dry-run
 ```
 
-On Windows, if native Rust tests fail with Visual Studio `link.exe` error `0xc0000017`, use LLVM's linker:
-
-```powershell
-$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = "rust-lld"
-cargo test --manifest-path packages/core-wasm/Cargo.toml
-```
-
-That runs the Rust unit suite without relying on a broken Visual Studio linker install.
+The engine in `packages/core-wasm` is written in [Blood](https://github.com/anomalyco/blood) and compiles to WebAssembly. Building it needs Blood 0.0.23 on `PATH`, in `~/.blood/bin`, or named by the `BLOOD` variable, plus Clang and LLD 18. If `packages/core-wasm/build/okcolor.wasm` already exists, `npm run build -- --skip-wasm` builds the rest without Blood.
 
 ## Documentation
 

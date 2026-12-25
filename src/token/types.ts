@@ -1,7 +1,10 @@
-import type { ColorMathPort } from './color-math-port.js'
-export type Gamut = 'srgb' | 'p3'
-export type AuditFailureKind = 'invalid-css' | 'out-of-gamut' | 'wcag2-regression'
-export type Wcag2Level = 'aa' | 'aaa'
+import type { ColorMathPort, Gamut, Oklch } from '../engine.js'
+export type { ColorMathPort, Gamut, Oklch } from '../engine.js'
+
+export const AUDIT_FAILURE_KINDS = ['invalid-css', 'out-of-gamut', 'wcag2-regression'] as const
+export type AuditFailureKind = (typeof AUDIT_FAILURE_KINDS)[number]
+export const WCAG2_LEVELS = ['aa', 'aaa'] as const
+export type Wcag2Level = (typeof WCAG2_LEVELS)[number]
 export type Strategy = 'convert' | 'expand' | 'grade' | 'fit'
 export type TokenFormat = 'hex' | 'oklch'
 export const RECIPE_NAMES = ['literal', 'vivid', 'deeper', 'premium', 'muted', 'softer', 'warmer', 'cooler'] as const
@@ -9,12 +12,6 @@ export type RecipeName = (typeof RECIPE_NAMES)[number]
 
 export function isRecipeName(value: unknown): value is RecipeName {
   return typeof value === 'string' && (RECIPE_NAMES as readonly string[]).includes(value)
-}
-
-export interface Oklch {
-  l: number
-  c: number
-  h: number
 }
 
 export interface TransformDelta {
@@ -36,9 +33,19 @@ export interface ParsedColor {
 export interface TargetOptions {
   gamut?: Gamut
   strategy?: Strategy
+  /** How far to go toward the most chroma the gamut allows, from 0 to 1. */
   amount?: number
   format?: TokenFormat
+  /** Used by the `grade` strategy. */
+  recipe?: RecipeName
   math?: ColorMathPort
+}
+
+/** What a named recipe changes in the target of the tokens that ask for it. */
+export interface RecipeOptions extends TargetOptions {
+  /** Another name for `recipe`. */
+  intent?: RecipeName
+  lightness?: number
 }
 
 export interface GradeOptions extends TargetOptions {
@@ -63,17 +70,21 @@ export interface TransformResult {
   skippedReason?: TransformSkippedReason
 }
 
-export interface OkColorTargetConfig {
-  gamut?: Gamut
-  strategy?: Strategy
-  amount?: number
-  format?: TokenFormat
-  math?: ColorMathPort
+export interface ColorDescription {
+  source: ParsedColor
+  target: {
+    gamut: Gamut
+    cMax: number
+    /** Chroma left before the gamut ends. */
+    availableChromaBudget: number
+  }
+  /** CSS for a few ways to use the color. */
+  suggestions: { literal: string; expanded: string; premium: string }
 }
 
 export interface OkColorCompileOptions {
-  targets?: Record<string, OkColorTargetConfig>
-  recipes?: Record<string, OkColorTargetConfig & { intent?: RecipeName; recipe?: RecipeName; lightness?: number }>
+  targets?: Record<string, TargetOptions>
+  recipes?: Record<string, RecipeOptions>
   audit?: {
     failOn?: AuditFailureKind[]
     wcag2?: {

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { APCAcontrast } from 'apca-w3'
-import type { ColorMathPort } from '../src/token-engine.js'
+import type { ColorMathPort } from '../src/core.js'
 import { describe, expect, it } from 'vitest'
 import {
   assertNoBlockingFailures,
@@ -17,7 +17,7 @@ import {
   gradeColor,
   parseColor,
   tokenNameToCssVar,
-} from '../src/token-engine.js'
+} from '../src/core.js'
 import { apcaContrast } from '../src/token/contrast.js'
 import { renderLayeredCss } from '../src/token/css-emitter.js'
 import { parseTokenInputs } from '../src/token/parser.js'

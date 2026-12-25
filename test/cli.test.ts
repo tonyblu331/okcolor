@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { auditCss, colorToOklch, convertColor } from '../src/wasm.js'
-import { findCssFiles, parseArgs, resolveAuditMode } from '../src/cli.js'
+import { auditCss, convertColor } from '../src/wasm.js'
+import { parseArgs, resolveAuditMode } from '../src/cli.js'
+import type { ColorSpace } from '../src/engine.js'
+import { findCssFiles } from '../src/css-files.js'
 import { resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, symlinkSync } from 'node:fs'
@@ -28,21 +30,21 @@ const supportsFileSymlinks = canCreateSymlink('file')
 describe('CLI integration', () => {
   it('audit counts colors correctly', () => {
     const stats = auditCss('color: #ff0000; background: rgb(0, 255, 0); border: 1px solid red;')
-    expect(stats.legacy_count).toBe(3)
-    expect(stats.hex_count).toBe(1)
-    expect(stats.rgb_count).toBe(1)
-    expect(stats.named_count).toBe(1)
+    expect(stats.legacyCount).toBe(3)
+    expect(stats.hexCount).toBe(1)
+    expect(stats.rgbCount).toBe(1)
+    expect(stats.namedCount).toBe(1)
   })
 
   it('audit gradient counts are isolated', () => {
     const stats = auditCss('background: linear-gradient(red, blue);')
-    expect(stats.legacy_count).toBe(2)
-    expect(stats.gradient_count).toBe(1)
-    expect(stats.named_count).toBe(2)
+    expect(stats.legacyCount).toBe(2)
+    expect(stats.gradientCount).toBe(1)
+    expect(stats.namedCount).toBe(2)
   })
 
-  it('colorToOklch returns undefined for invalid input', () => {
-    expect(colorToOklch('not-a-color')).toBeUndefined()
+  it('convertColor returns undefined for invalid input', () => {
+    expect(convertColor('not-a-color', 'oklch')).toBeUndefined()
   })
 
   it('convertColor roundtrips hex to hsl', () => {
@@ -51,13 +53,13 @@ describe('CLI integration', () => {
   })
 
   it('convertColor rejects unsupported spaces', () => {
-    expect(convertColor('#ff0000', 'cmyk')).toBeUndefined()
+    expect(() => convertColor('#ff0000', 'cmyk' as ColorSpace)).toThrow('Use: evenlch, evenlab, oklch')
   })
 
   it('audit named-only CSS works via bypass', () => {
     const stats = auditCss('color: red;')
-    expect(stats.legacy_count).toBe(1)
-    expect(stats.named_count).toBe(1)
+    expect(stats.legacyCount).toBe(1)
+    expect(stats.namedCount).toBe(1)
   })
 })
 
@@ -134,7 +136,23 @@ describe('CLI token compiler argument parsing', () => {
     expect(() => resolveAuditMode('src', 'tokens')).toThrow(/Token audit mode expects/)
   })
 
-  it('rejects unsupported new command flags later at execution boundary', () => {
+  it('treats a color with a slash as a color', () => {
+    expect(parseArgs(['node', 'okcolor', 'convert', 'rgb(1 2 3 / 50%)'])).toMatchObject({ color: 'rgb(1 2 3 / 50%)' })
+  })
+
+  it.each([
+    [['convert', 'red', '--to', 'cmyk'], 'Invalid value for --to: cmyk'],
+    [['convert', 'red', '--to'], 'Missing value for --to'],
+    [['convert', 'rgb(1', '2', '3)'], 'Quote colors'],
+    [['convert', 'red', '--gamut', 'p3'], '--gamut is not supported by convert'],
+    [['check', 'src', '--max-legacy-colors=12abc'], 'Invalid value for --max-legacy-colors'],
+    [['audit'], 'Missing path argument'],
+    [['paint'], 'Unknown command: paint'],
+  ])('explains what is wrong with %j', (args, message) => {
+    expect(() => parseArgs(['node', 'okcolor', ...args])).toThrow(message)
+  })
+
+  it('parses a grade recipe', () => {
     expect(parseArgs(['node', 'okcolor', 'grade', '#ff5a00', '--recipe', 'premium'])).toMatchObject({
       command: 'grade',
       color: '#ff5a00',
@@ -170,7 +188,7 @@ describe('CLI parallel file processing', () => {
     )
 
     const elapsed = performance.now() - start
-    const total = results.reduce((s, r) => s + r.legacy_count, 0)
+    const total = results.reduce((s, r) => s + r.legacyCount, 0)
     expect(total).toBe(100) // 2 colors x 50 files
     expect(elapsed).toBeLessThan(5000)
   })
@@ -188,7 +206,7 @@ describe('CLI parallel file processing', () => {
       }),
     )
 
-    const total = results.reduce((s, r) => s + r.legacy_count, 0)
+    const total = results.reduce((s, r) => s + r.legacyCount, 0)
     expect(total).toBe(0)
   })
 
@@ -232,8 +250,8 @@ describe('CLI parallel file processing', () => {
 
   it('auditCss handles empty CSS gracefully', async () => {
     const stats = auditCss('')
-    expect(stats.legacy_count).toBe(0)
-    expect(stats.hex_count).toBe(0)
+    expect(stats.legacyCount).toBe(0)
+    expect(stats.hexCount).toBe(0)
   })
 
   it('files that do not exist throw ENOENT at filesystem level', () => {

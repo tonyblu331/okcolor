@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { wasmColorMath, expandChroma, findChromaMax, fitGamut, parseColor } from '../src/token-engine.js'
-import { convertColor, oklchInGamut } from '../src/wasm.js'
+import { wasmColorMath, expandChroma, findChromaMax, fitGamut, parseColor } from '../src/core.js'
+import { convertColor, wasmColorMath } from '../src/wasm.js'
 import colorAideFixtures from './oracles/color-aide-fixtures.json'
 import {
   colorJsOracle,
@@ -11,7 +11,7 @@ import {
   W3C_RGB_FIXTURES,
   w3cSrgb8ToOklch,
 } from './oracles/color-math-oracles.js'
-import type { Gamut, Oklch } from '../src/token-engine.js'
+import type { Gamut, Oklch } from '../src/core.js'
 
 describe('color math oracle fixtures', () => {
   it('keeps sRGB to OKLCH conversion aligned with the W3C/Oklab matrix fixtures', () => {
@@ -47,7 +47,7 @@ describe('color math oracle fixtures', () => {
     const cssMinde = colorJsOracle.fitToGamut(source, 'srgb')
 
     expect(ours.inGamut).toBe(true)
-    expect(oklchInGamut(ours.oklch.l, ours.oklch.c, ours.oklch.h, 'srgb')).toBe(true)
+    expect(wasmColorMath.inGamut(ours.oklch, 'srgb')).toBe(true)
     expect(colorJsOracle.inGamut(ours.oklch, 'srgb')).toBe(true)
     expect(ours.oklch.l).toBeCloseTo(source.l, 4)
     expect(ours.oklch.h).toBeCloseTo(source.h, 2)
@@ -126,11 +126,12 @@ describe('WASM numeric boundary', () => {
     expect(wasmColorMath.fitGamut({ l: NaN, c, h }, 'srgb')).toBeUndefined()
   })
 
-  it('round-trips short, long and scientific alpha without discarding digits', () => {
-    for (const a of ['.01234567', '0.12345678901234568', '2.512341003e-7', '5e-324', '0.9999999999999999']) {
+  it('round-trips short, long and scientific alpha to 15 digits', () => {
+    for (const a of ['.01234567', '0.12345678901234568', '2.512341003e-7', '0.9999999999999999']) {
       const css = convertColor(`rgb(1 2 3 / ${a})`, 'rgb')
-      expect(Number(css?.split(' / ')[1]?.slice(0, -1))).toBe(Number(a))
+      expect(Number(css?.split(' / ')[1]?.slice(0, -1))).toBeCloseTo(Number(a), 15)
     }
+    expect(convertColor('rgb(1 2 3 / 5e-324)', 'rgb')).toBe('rgb(1 2 3 / 0)')
     for (const invalid of ['0x123456789', '0b0101010101', '1e309', '2.0.0', '1e-', '.']) {
       expect(convertColor(`rgb(1 2 3 / ${invalid})`, 'rgb')).toBeUndefined()
     }

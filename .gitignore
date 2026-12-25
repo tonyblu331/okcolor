@@ -12,7 +12,6 @@ coverage/
 
 .commandcode/
 
-# Rust / WASM build artifacts
-packages/core-wasm/target/
-packages/core-wasm/pkg/
+# Engine build
+packages/core-wasm/build/
 packages/docs/.astro/

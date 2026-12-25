@@ -22,8 +22,8 @@ import type {
   ContrastPairSkippedReason,
   Gamut,
   OkColorCompileOptions,
-  OkColorTargetConfig,
   ParsedColor,
+  TargetOptions,
   TransformResult,
 } from './types.js'
 import { DEFAULT_AMOUNT } from './types.js'
@@ -230,7 +230,7 @@ export async function writeCompileResult(
 function transformForConfig(
   tokenName: string,
   source: ParsedColor,
-  config: OkColorTargetConfig,
+  config: TargetOptions,
   tokenRecipe: string | undefined,
   options: OkColorCompileOptions,
 ): TransformResult {
@@ -248,7 +248,7 @@ function transformForConfig(
   return expandChroma(source, policy.config)
 }
 
-function toLiteralTransform(source: ParsedColor, config: OkColorTargetConfig): TransformResult {
+function toLiteralTransform(source: ParsedColor, config: TargetOptions): TransformResult {
   return {
     source,
     oklch: source.oklch,

@@ -1,4 +1,5 @@
-import { colorToOklch, convertColor } from '../wasm.js'
+import type { ColorSpace } from '../engine.js'
+import { convertColor } from '../wasm.js'
 import type { Oklch, ParsedColor } from './types.js'
 
 export function parseOklchCss(input: string): Oklch | undefined {
@@ -15,7 +16,7 @@ export function parseOklchCss(input: string): Oklch | undefined {
 
 export function parseColor(input: string): ParsedColor {
   const trimmed = input.trim()
-  const oklch = parseOklchCss(trimmed) ?? parseRequiredOklch(colorToOklch(trimmed), trimmed)
+  const oklch = parseOklchCss(trimmed) ?? parseRequiredOklch(convertColor(trimmed, 'oklch'), trimmed)
   const hex = requiredConvert(trimmed, 'hex')
   return { input: trimmed, hex, oklch, alpha: alphaFromHex(hex), sourceGamut: 'srgb' }
 }
@@ -65,7 +66,7 @@ function parseRequiredOklch(value: string | undefined, input: string): Oklch {
   return parsed
 }
 
-function requiredConvert(input: string, to: string): string {
+function requiredConvert(input: string, to: ColorSpace): string {
   const result = convertColor(input, to)
   if (!result) throw new Error(`Cannot convert color: ${input}`)
   return result

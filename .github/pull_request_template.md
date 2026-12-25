@@ -17,7 +17,7 @@
 
 ## Checklist
 
-- [ ] `cargo test` passes
-- [ ] `npm run test:ts` passes
+- [ ] `npm run test:engine` passes
+- [ ] `npm test` passes
 - [ ] `npm run build` succeeds
 - [ ] Changes are documented (if user-facing)

@@ -1,21 +1,15 @@
-import type { OkColorCompileOptions, OkColorTargetConfig, RecipeName } from './types.js'
+import type { OkColorCompileOptions, RecipeName, RecipeOptions, TargetOptions } from './types.js'
 import { isRecipeName, RECIPE_NAMES } from './types.js'
-
-export type TokenRecipeTargetConfig = OkColorTargetConfig & {
-  intent?: RecipeName
-  recipe?: RecipeName
-  lightness?: number
-}
 
 export interface TokenRecipePolicyInput {
   tokenName: string
   tokenRecipe?: string
-  targetConfig: OkColorTargetConfig
+  targetConfig: TargetOptions
   recipes?: OkColorCompileOptions['recipes']
 }
 
 export interface TokenRecipePolicy {
-  config: TokenRecipeTargetConfig
+  config: RecipeOptions
   recipe?: RecipeName
   gradeRecipe: RecipeName
 }
@@ -36,7 +30,7 @@ function resolveTokenRecipeConfig(
   tokenName: string,
   tokenRecipe: string | undefined,
   recipes: OkColorCompileOptions['recipes'],
-): Partial<TokenRecipeTargetConfig> | undefined {
+): RecipeOptions | undefined {
   if (!tokenRecipe) return undefined
 
   const configured = recipes?.[tokenRecipe]

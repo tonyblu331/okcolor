@@ -26,11 +26,12 @@ The CLI is the automation surface for okcolor: audit frontend color debt, conver
 Convert a single color faithfully, or compile token JSON as sRGB fallback CSS:
 
 ```bash
+okcolor convert "#ff5a00" # evenlch() by default
 okcolor convert "#ff5a00" --to oklch
 okcolor convert ./tokens.json --out ./colors.css
 ```
 
-Supported single-color output spaces are `hex`, `rgb`, `hsl`, `hwb`, and `oklch`.
+Single colors convert to `evenlch`, `evenlab`, `oklch`, `hex`, `rgb`, `hsl` or `hwb`. Token files convert to `hex` or `oklch`.
 
 ### `okcolor expand <color|tokens.json>`
 
@@ -115,9 +116,24 @@ Token compiler reports include top-level `schemaVersion: 1`. Pin this in CI befo
 
 WCAG policy is build-time only. Use `--wcag2 aa`, `--wcag2 aaa`, or `--min-contrast <ratio>` to change the contrast gate without importing runtime JavaScript into your app.
 
+## Scripts and agents
+
+`okcolor help --format json` lists every command with its options, allowed values and defaults, and the exit codes. An option that a command does not take is an error, not ignored.
+
+```bash
+okcolor help --format json
+okcolor convert "#ff5a00" --format json
+```
+
 ## Failure modes
 
-okcolor keeps machine data and human diagnostics separate: JSON/CSS output is written to stdout or `--out`, while errors and usage help are written to stderr. Failed commands exit with code `1`.
+okcolor keeps machine data and human diagnostics separate: JSON/CSS output is written to stdout or `--out`, while errors and usage help are written to stderr. With `--format json`, errors are JSON too.
+
+| Exit code | Meaning |
+| --------- | ------- |
+| `0` | Success |
+| `1` | A check failed: too many legacy colors, or a blocking audit failure |
+| `2` | The command could not run: wrong arguments, an unreadable file or an unknown color |
 
 | Case | Where it appears | Behavior |
 | ---- | ---------------- | -------- |
@@ -255,9 +271,9 @@ const stats = auditCss(`
   .btn { color: #3b82f6; }
   .alert { border-color: red; }
 `)
-console.log(stats.legacy_count) // 2
-console.log(stats.hex_count) // 1
-console.log(stats.named_count) // 1
+console.log(stats.legacyCount) // 2
+console.log(stats.hexCount) // 1
+console.log(stats.namedCount) // 1
 ```
 
 See the [API Reference](/okcolor/reference/api/) for the full interface.

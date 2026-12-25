@@ -65,7 +65,7 @@ describe('okcolor CLI E2E', () => {
     expect(rootEntry).not.toContain('./browser')
     expect(coreEntry).not.toContain('./browser')
     expect(browserEntry).not.toContain('node:')
-    expect(browserEntry).toContain('./okcolor_core.js')
+    expect(browserEntry).toContain('./okcolor.wasm')
   })
 
   it('compiles token JSON into layered CSS and a token audit report through the packaged CLI', async () => {
@@ -231,20 +231,20 @@ describe('okcolor CLI E2E', () => {
           {
             "file": "string",
             "stats": {
-              "css": "string",
-              "gradient_count": "number",
-              "hex_count": "number",
-              "hsl_count": "number",
-              "hwb_count": "number",
-              "legacy_count": "number",
-              "named_count": "number",
-              "rgb_count": "number",
-              "unique_count": "number",
+              "evenlabCount": "number",
+              "gradientCount": "number",
+              "hexCount": "number",
+              "hslCount": "number",
+              "hwbCount": "number",
+              "legacyCount": "number",
+              "namedCount": "number",
+              "rgbCount": "number",
             },
           },
         ],
         "mode": "string",
         "totals": {
+          "evenlabCount": "number",
           "gradientCount": "number",
           "hexCount": "number",
           "hslCount": "number",
@@ -469,14 +469,53 @@ describe('okcolor CLI E2E', () => {
     const missingArgument = await runOkcolor(['audit'])
     const invalidRecipe = await runOkcolor(['grade', '#ff5a00', '--recipe', 'unknown', '--format', 'json'])
 
-    expect(missingArgument.code).toBe(1)
+    expect(missingArgument.code).toBe(2)
     expect(missingArgument.stdout).toBe('')
     expect(missingArgument.stderr).toContain('Missing path argument')
-    expect(missingArgument.stderr).toContain('Usage:')
+    expect(missingArgument.stderr).toContain('Usage: okcolor audit')
 
-    expect(invalidRecipe.code).toBe(1)
+    expect(invalidRecipe.code).toBe(2)
     expect(invalidRecipe.stdout).toBe('')
-    expect(invalidRecipe.stderr).toContain('Unsupported recipe: unknown')
+    expect(JSON.parse(invalidRecipe.stderr)).toMatchObject({
+      error: { code: 'usage', command: 'grade', allowed: expect.arrayContaining(['premium']) },
+    })
+  })
+
+  it('describes its own commands as JSON', async () => {
+    const help = await runOkcolor(['help', '--format', 'json'])
+    const { commands, exitCodes } = JSON.parse(help.stdout) as {
+      commands: Array<{ name: string; options: string[] }>
+      exitCodes: Record<string, number>
+    }
+    expect(commands.find(({ name }) => name === 'convert')?.options).toEqual(['to', 'out', 'format'])
+    expect(exitCodes).toEqual({ ok: 0, checkFailed: 1, error: 2 })
+  })
+
+  it('applies --recipe to token files and returns the CSS and the report as JSON', async () => {
+    const tokens = join(dir, 'tokens.json')
+    await writeFile(tokens, JSON.stringify({ brand: '#0055ff' }))
+    const grade = async (recipe: string) => {
+      const { stdout } = await runOkcolor(['grade', tokens, '--recipe', recipe, '--format', 'json'])
+      return JSON.parse(stdout) as { css: string; report: { tokens: Array<{ targets: { p3: { recipe: string } } }> } }
+    }
+    const muted = await grade('muted')
+    expect(muted.report.tokens[0]?.targets.p3.recipe).toBe('muted')
+    expect(muted.css).not.toBe((await grade('vivid')).css)
+  })
+
+  it('refuses to write tokens in a space browsers cannot use', async () => {
+    const tokens = join(dir, 'tokens.json')
+    await writeFile(tokens, JSON.stringify({ brand: '#0055ff' }))
+    const result = await runOkcolor(['convert', tokens, '--to', 'hsl'])
+    expect(result).toMatchObject({ code: 2, stdout: '' })
+    expect(result.stderr).toContain('hex or oklch')
+  })
+
+  it('audits a single stylesheet', async () => {
+    const file = join(dir, 'a.css')
+    await writeFile(file, 'a { color: red; }')
+    const result = await runOkcolor(['audit', file, '--format', 'json'])
+    expect(JSON.parse(result.stdout)).toMatchObject({ totals: { legacyCount: 1, namedCount: 1 } })
   })
 })
 
@@ -563,9 +602,9 @@ describe('okcolor package tarball E2E', () => {
   it('installs the packed tarball and imports the public API from a consumer project', async () => {
     const appDir = await installConsumer()
     const probe = `
-import { COMPILE_REPORT_SCHEMA_VERSION, colorToOklch, okColor, wasmColorMath } from '@tonybonet/okcolor'
+import { COMPILE_REPORT_SCHEMA_VERSION, convertColor, okColor, wasmColorMath } from '@tonybonet/okcolor'
 import { compileTokens, COMPILE_REPORT_SCHEMA_VERSION as CORE_COMPILE_REPORT_SCHEMA_VERSION, wasmColorMath as coreWasmColorMath } from '@tonybonet/okcolor/core'
-if (!colorToOklch('#ff0000')?.startsWith('oklch(')) throw new Error('colorToOklch failed')
+if (!convertColor('#ff0000', 'oklch')?.startsWith('oklch(')) throw new Error('convertColor failed')
 if (typeof okColor !== 'function') throw new Error('okColor export missing')
 if (typeof compileTokens !== 'function') throw new Error('compileTokens export missing')
 if (COMPILE_REPORT_SCHEMA_VERSION !== 1) throw new Error('schema version export missing')
@@ -587,15 +626,13 @@ console.log('ok')
       `
 import {
   OKCOLOR_WASM_URL,
-  colorToOklch,
-  initOkColorBrowser,
-  transformCss,
+  loadOkColor,
 } from '@tonybonet/okcolor/browser'
 
-await initOkColorBrowser()
+const { convertColor, transformCss } = await loadOkColor()
 document.querySelector('#app').textContent = [
   OKCOLOR_WASM_URL,
-  colorToOklch('#ff0000'),
+  convertColor('#ff0000', 'oklch'),
   transformCss('.box { color: #ff0000; }'),
 ].join('\\n')
 `,

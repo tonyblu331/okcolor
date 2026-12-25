@@ -135,10 +135,10 @@ WCAG policy is build-time configuration. `audit.wcag2.level` can be `aa` or `aaa
 Most apps should never import okcolor from application code. If you are intentionally building a color picker, inspector, playground, or design-system UI that needs live conversion in the browser, use `@tonybonet/okcolor/browser`:
 
 ```ts
-import { colorToOklch, initOkColorBrowser } from '@tonybonet/okcolor/browser'
+import { loadOkColor } from '@tonybonet/okcolor/browser'
 
-await initOkColorBrowser()
-console.log(colorToOklch('#ff5a00'))
+const { convertColor } = await loadOkColor()
+console.log(convertColor('#ff5a00', 'oklch'))
 ```
 
 ## Framework compatibility

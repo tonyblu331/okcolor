@@ -1,0 +1,315 @@
+/// Tells declaration values from selectors, names and at-rule preludes.
+namespace okcolor.css
+
+/// What a `{ }` block may hold.
+@derive(Copy)
+priv struct Block {
+    declarations: bool = false
+    page: bool = false
+    /// An `@property` block whose syntax accepts a color.
+    color_syntax: bool = false
+}
+
+pub struct Context {
+    /// Whether the scanner is inside what looks like a declaration's value.
+    priv in_value: bool = false
+    /// Whether that was checked. `a:hover {` also has a name and a colon.
+    priv proven: bool = false
+    priv statement: u64 = 0
+    priv segment: u64 = 0
+    priv colon: u64 = 0
+    priv value_parens: u64 = 0
+    priv condition: bool = false
+    priv blocks: Vec<Block> = []
+    /// Open parentheses of this statement: whether each is `selector(`.
+    priv parens: Vec<bool> = []
+    priv selectors: u64 = 0
+    priv lookahead: Option<bool> = .None
+}
+
+/// At the top of a stylesheet, or inside a value such as a gradient.
+pub fn Context.new(in_value: bool) -> Context { Context { in_value, proven: in_value } }
+
+priv fn Context.block(c: Context) -> Block {
+    let n = c.blocks.len()
+    if n == 0 { Block {} } else { c.blocks[n - 1] }
+}
+
+priv fn Context.next_segment(mut c: Context, at: u64) {
+    c.segment = at
+    c.in_value = false
+    c.value_parens = 0
+    c.condition = false
+}
+
+priv fn Context.next_statement(mut c: Context, at: u64) {
+    c.next_segment(at)
+    c.statement = at
+    c.lookahead = .None
+    c.parens.clear()
+    c.selectors = 0
+}
+
+priv fn Context.close(mut c: Context) {
+    let n = c.parens.len()
+    if n == 0 { return }
+    if c.parens[n - 1] { c.selectors -= 1 }
+    c.parens.truncate(n - 1)
+}
+
+/// Whether the current statement ends like a declaration. Looks ahead once.
+priv fn Context.is_declaration(mut c: Context, src: [u8]) -> bool {
+    if c.lookahead is .Some(known) { return known }
+    let answer = ends_as_declaration(src, c.statement)
+    c.lookahead = .Some(answer)
+    answer
+}
+
+@inline
+pub fn Context.may_hold_value(c: Context) -> bool { c.in_value }
+
+/// Whether a color here is a value. Only colors ask, so the look ahead is
+/// skipped for every other statement.
+@inline
+pub fn Context.holds_value(mut c: Context, src: [u8]) -> bool {
+    c.in_value && (c.proven || c.is_declaration(src))
+}
+
+/// Reads one of `{ } ; : ( )` outside strings and comments.
+pub fn Context.mark(mut c: Context, src: [u8], i: u64) {
+    match src[i] {
+        '{' => {
+            let block = open_block(src, c.statement, i, c.block())
+            c.blocks.push(block)
+            c.next_statement(i + 1)
+        }
+        '}' => {
+            let n = c.blocks.len()
+            if n > 0 { c.blocks.truncate(n - 1) }
+            c.next_statement(i + 1)
+        }
+        ';' => c.next_statement(i + 1),
+        '(' => {
+            let selector = same_word(word_before(src, i), "selector")
+            c.parens.push(selector)
+            if selector { c.selectors += 1 }
+            if c.in_value { c.value_parens += 1 } else { c.next_segment(i + 1) }
+        }
+        ')' => {
+            if c.in_value && c.value_parens == 0 && !c.condition { return }
+            c.close()
+            if c.in_value && c.value_parens > 0 { c.value_parens -= 1 } else { c.next_segment(i + 1) }
+        }
+        _ => {
+            if c.in_value || !is_property_name(src, c.segment, i) { return }
+            let nested = c.segment > 0 && src[c.segment - 1] == '('
+            c.condition = nested && in_condition(src, c.statement, c.segment, c.selectors)
+            c.proven = c.condition
+            // After a parenthesis a wrong guess could hide a later condition.
+            c.in_value = c.condition ||
+                ((c.blocks.len() == 0 || c.block().declarations) && (!nested || c.is_declaration(src)))
+            c.colon = i
+        }
+    }
+}
+
+/// Whether a bare word in this value can be a color. An animation may be
+/// called `red`, so this depends on the property.
+pub fn Context.takes_names(c: Context, src: [u8]) -> bool {
+    let from = skip_blank(src, c.segment, c.colon)
+    let name = src[from..name_end(src, from, c.colon)]
+    let n = name.len()
+    if n == 0 || (n > 1 && name[0] == '-' && name[1] == '-') { return true }
+    if c.block().color_syntax && same_word(name, "initial-value") { return true }
+    if n >= 5 && same_word(name[n - 5..], "color") && (n == 5 || name[n - 6] == '-') { return true }
+    if n >= 7 && same_word(name[n - 7..], "-colors") { return true }
+    one_of(name, COLOR_PROPERTIES)
+}
+
+/// Properties that take a color and do not end in `color`.
+priv const COLOR_PROPERTIES: [str; 25] = [
+    "background",
+    "block-overflow",
+    "border",
+    "border-block",
+    "border-block-end",
+    "border-block-start",
+    "border-bottom",
+    "border-inline",
+    "border-inline-end",
+    "border-inline-start",
+    "border-left",
+    "border-right",
+    "border-top",
+    "box-shadow",
+    "column-rule",
+    "fill",
+    "filter",
+    "-webkit-text-stroke",
+    "-webkit-text-emphasis",
+    "outline",
+    "stroke",
+    "text-stroke",
+    "text-decoration",
+    "text-emphasis",
+    "text-shadow",
+]
+
+priv const DECLARATION_RULES: [str; 7] =
+    ["font-face", "font-palette-values", "font-feature-values", "page", "property", "counter-style", "viewport"]
+priv const GROUPING_RULES: [str; 6] = ["media", "supports", "container", "layer", "scope", "starting-style"]
+priv const PAGE_MARGINS: [str; 16] = [
+    "top-left-corner",
+    "top-left",
+    "top-center",
+    "top-right",
+    "top-right-corner",
+    "bottom-left-corner",
+    "bottom-left",
+    "bottom-center",
+    "bottom-right",
+    "bottom-right-corner",
+    "left-top",
+    "left-middle",
+    "left-bottom",
+    "right-top",
+    "right-middle",
+    "right-bottom",
+]
+
+priv fn one_of(word: [u8], names: [str]) -> bool {
+    for i in 0..names.len() {
+        if same_word(word, names[i]) { return true }
+    }
+    false
+}
+
+/// The end of an identifier that may hold escapes.
+priv fn name_end(src: [u8], at: u64, limit: u64) -> u64 {
+    let i = at
+    loop {
+        i = ident_end(src, i, limit)
+        if i >= limit || src[i] != '\\' { return i }
+        i += 1
+        let first = i
+        while i < limit && i < first + 6 && is_hex(src[i]) { i += 1 }
+        if i > first {
+            if i < limit && is_space(src[i]) { i += 1 }
+        } else if i < limit {
+            i += 1
+        }
+    }
+}
+
+/// Whether `src[from..colon]` is one property or custom property name.
+priv fn is_property_name(src: [u8], from: u64, colon: u64) -> bool {
+    let start = skip_blank(src, from, colon)
+    let i = start
+    if i < colon && src[i] == '-' {
+        i += 1
+        if i < colon && src[i] == '-' {
+            let end = name_end(src, i + 1, colon)
+            return end > i + 1 && skip_blank(src, end, colon) == colon
+        }
+    }
+    if i >= colon || is_digit(src[i]) || src[i] == '-' || !(is_ident(src[i]) || src[i] == '\\') { return false }
+    skip_blank(src, name_end(src, i, colon), colon) == colon
+}
+
+/// Whether the statement at `from` ends in `;` or `}` before any `{`.
+priv fn ends_as_declaration(src: [u8], from: u64) -> bool {
+    let depth: u64 = 0
+    let i = from
+    let n = src.len()
+    while i < n {
+        match class_of(src[i]) {
+            .Quote => i = string_end(src, i, n),
+            .Slash => i = if at_comment(src, i, n) { comment_end(src, i, n) } else { i + 1 },
+            .Mark => {
+                let b = src[i]
+                if b == '(' {
+                    depth += 1
+                } else if b == ')' {
+                    if depth > 0 { depth -= 1 }
+                } else if depth == 0 && b != ':' {
+                    return b != '{'
+                }
+                i += 1
+            }
+            _ => i += 1,
+        }
+    }
+    true
+}
+
+priv fn word_before(src: [u8], at: u64) -> [u8] {
+    let end = at
+    while end > 0 && is_space(src[end - 1]) { end -= 1 }
+    let start = end
+    while start > 0 && is_ident(src[start - 1]) { start -= 1 }
+    src[start..end]
+}
+
+/// The name of the at-rule at `statement`, or nothing.
+priv fn rule_name(src: [u8], statement: u64, limit: u64) -> [u8] {
+    let at = skip_blank(src, statement, limit)
+    if at >= limit || src[at] != '@' { return src[0..0] }
+    src[at + 1..ident_end(src, at + 1, limit)]
+}
+
+priv fn open_block(src: [u8], statement: u64, brace: u64, parent: Block) -> Block {
+    let at = skip_blank(src, statement, brace)
+    if at >= brace || src[at] != '@' { return Block { declarations: true } }
+    let name = rule_name(src, statement, brace)
+    Block {
+        declarations: one_of(name, DECLARATION_RULES) || (parent.declarations && one_of(name, GROUPING_RULES)) ||
+            (parent.page && one_of(name, PAGE_MARGINS)),
+        page: same_word(name, "page"),
+        color_syntax: same_word(name, "property") && syntax_takes_color(src, brace + 1),
+    }
+}
+
+/// Whether the `@property` block at `from` has a `<color>` in its syntax.
+priv fn syntax_takes_color(src: [u8], from: u64) -> bool {
+    let i = from
+    let n = src.len()
+    let in_syntax = false
+    while i < n {
+        match class_of(src[i]) {
+            .Quote => {
+                let end = string_end(src, i, n)
+                if in_syntax {
+                    let at = i
+                    while at + 7 <= end {
+                        if same_word(src[at..at + 7], "<color>") { return true }
+                        at += 1
+                    }
+                }
+                i = end
+            }
+            .Slash => i = if at_comment(src, i, n) { comment_end(src, i, n) } else { i + 1 },
+            .Mark => {
+                if src[i] == '}' { return false }
+                if src[i] == ';' { in_syntax = false }
+                i += 1
+            }
+            .Letter => {
+                let end = ident_end(src, i, n)
+                if same_word(src[i..end], "syntax") { in_syntax = true }
+                i = end
+            }
+            _ => i += 1,
+        }
+    }
+    false
+}
+
+/// Whether the segment is a declaration in `@supports (…)` or `style(…)`.
+priv fn in_condition(src: [u8], statement: u64, segment: u64, selectors: u64) -> bool {
+    let name = rule_name(src, statement, segment - 1)
+    let supports = same_word(name, "supports")
+    if !supports && !same_word(name, "container") { return false }
+    let before = word_before(src, segment - 1)
+    if same_word(before, "selector") { return false }
+    same_word(before, "style") || (supports && selectors == 0)
+}

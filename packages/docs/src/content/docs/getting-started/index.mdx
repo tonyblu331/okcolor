@@ -81,22 +81,16 @@ Every legacy color goes through a 5-stage pipeline:
 | Node.js           | >= 18.0.0 |
 | Vite (for plugin) | >= 4.0.0  |
 
-No other runtime dependencies. The optimized WASM payload is about 222 KB and is bundled with the package.
+No other runtime dependencies. The WASM engine is under 100 KB and is bundled with the package.
 
 ## Local verification
 
 ```bash
+npm run build        # the engine and the package
 npm test
+npm run test:engine  # the engine's own tests
 npm run lint
-cargo fmt --manifest-path packages/core-wasm/Cargo.toml --check
-cargo clippy --manifest-path packages/core-wasm/Cargo.toml -- -D warnings
-npm run build
 npm pack --dry-run
 ```
 
-On Windows, if Rust tests fail before running with Visual Studio `link.exe` error `0xc0000017`, use LLVM's linker:
-
-```powershell
-$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = "rust-lld"
-cargo test --manifest-path packages/core-wasm/Cargo.toml
-```
+The engine in `packages/core-wasm` is written in [Blood](https://github.com/anomalyco/blood) and compiles to WebAssembly. Building it needs Blood 0.0.23 on `PATH`, in `~/.blood/bin`, or named by the `BLOOD` variable, plus Clang and LLD 18. If `packages/core-wasm/build/okcolor.wasm` already exists, `npm run build -- --skip-wasm` builds the rest without Blood.

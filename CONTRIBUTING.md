@@ -5,7 +5,8 @@ Thanks for your interest in contributing to okcolor!
 ## Development Setup
 
 You need:
-- [Node.js](https://nodejs.org/) >= 18
+- [Node.js](https://nodejs.org/) >= 22.18 (the published package runs on 18)
+- [Blood](https://github.com/anomalyco/blood) 0.0.23, Clang 18 and LLD 18, for the engine
 
 ```bash
 # Install dependencies
@@ -15,7 +16,8 @@ npm install
 npm run build
 
 # Run tests
-npm run test
+npm test
+npm run test:engine
 
 # Lint & format
 npm run lint
@@ -26,9 +28,9 @@ npm run format
 
 ```
 ├── packages/
+│   ├── core-wasm/     # The engine: Blood, compiled to WebAssembly
 │   └── docs/          # Astro Starlight documentation site
-├── src/               # TypeScript source (Vite plugin, CLI, color engine)
-│   └── engine/        # Pure JS color conversion engine
+├── src/               # TypeScript source (Vite plugin, CLI, token compiler)
 ├── test/              # TypeScript test suite
 └── dist/              # Compiled output (generated)
 ```
@@ -37,7 +39,7 @@ npm run format
 
 1. Fork the repository and create a branch
 2. Make your changes with tests
-3. Ensure `cargo test` and `npm run test` pass
+3. Ensure `npm run test:engine` and `npm test` pass
 4. Update documentation if your change is user-facing
 5. Open a PR against `main`
 

@@ -1,0 +1,167 @@
+/// CSS text for colors and numbers.
+namespace okcolor
+
+/// A color space `convert` can print.
+@derive(Copy, Eq)
+pub enum Space {
+    Evenlch
+    Evenlab
+    Oklch
+    Hex
+    Rgb
+    Hsl
+    Hwb
+}
+
+/// Writes `value / 10^digits` without trailing zeros.
+pub fn push_fixed(mut out: std.bytes.Bytes, value: u64, digits: u64) {
+    // Filled from the end: at most 20 digits, a point and a leading zero.
+    let text: [u8; 24] = [0; 24]
+    let at: u64 = 24
+    let rest = value
+    let decimals = digits
+    loop {
+        let digit: u8 = 0
+        if rest <= std.u32.MAX {
+            // Nearly every number, and much cheaper to divide.
+            let small = rest.to_u32()
+            digit = (small % 10).to_u8()
+            rest = (small / 10).to_u64()
+        } else {
+            digit = (rest % 10).to_u8()
+            rest /= 10
+        }
+        if decimals == 0 || digit != 0 || at < 24 {
+            at -= 1
+            text[at] = '0' + digit
+        }
+        if decimals == 0 {
+            if rest == 0 { break }
+        } else {
+            decimals -= 1
+            if decimals == 0 && at < 24 {
+                at -= 1
+                text[at] = '.'
+            }
+        }
+    }
+    out.push_bytes(text[at..24])
+}
+
+@inline
+priv fn rounded(x: f64) -> u64 { (x + 0.5).to_u64() }
+
+/// Writes a number with up to four decimals. It may be negative.
+pub fn push_position(mut out: std.bytes.Bytes, value: f64) {
+    let scaled = rounded(value.abs() * 10_000.0)
+    if value < 0.0 && scaled != 0 { out.push_byte('-') }
+    push_fixed(mut out, scaled, 4)
+}
+
+priv fn push_hue(mut out: std.bytes.Bytes, h: f64) { push_fixed(mut out, rounded(h * 100.0) % 36_000, 2) }
+
+/// Writes an OKLCH literal at the precision okcolor puts in stylesheets.
+pub fn push_oklch(mut out: std.bytes.Bytes, lch: [f64; 3], alpha: Option<f64>) {
+    let chroma = rounded(lch[1] * 100_000.0)
+    out.push_str("oklch(")
+    push_fixed(mut out, rounded(lch[0] * 10_000.0), 2)
+    out.push_str("% ")
+    push_fixed(mut out, chroma, 5)
+    out.push_byte(' ')
+    if chroma < 20 { out.push_byte('0') } else { push_hue(mut out, lch[2]) }
+    if alpha is .Some(a) {
+        out.push_str(" / ")
+        push_fixed(mut out, rounded(a * 10_000.0), 4)
+    }
+    out.push_byte(')')
+}
+
+/// Ends a converted color. Its alpha is not cut to the channels' precision.
+priv fn finish(mut out: std.bytes.Bytes, alpha: Option<f64>) {
+    if alpha is .Some(a) {
+        out.push_str(" / ")
+        let digits: u64 = 4
+        let scale: f64 = 10_000.0
+        let scaled = rounded(a * scale)
+        while digits < 20 && scaled < 1_000_000_000_000_000 && scaled.to_f64() / scale != a {
+            digits += 1
+            scale *= 10.0
+            // From 2^52 on there is no fraction left, and adding 0.5 would round up.
+            scaled = if a * scale < 4_503_599_627_370_496.0 { rounded(a * scale) } else { (a * scale).to_u64() }
+        }
+        push_fixed(mut out, scaled, digits)
+    }
+    out.push_byte(')')
+}
+
+priv fn channel_byte(v: f64) -> u64 { rounded(unit(v) * 255.0) }
+
+priv fn push_hex_byte(mut out: std.bytes.Bytes, byte: u64) {
+    let digits: [u8] = "0123456789abcdef"
+    out.push_byte(digits[byte / 16])
+    out.push_byte(digits[byte % 16])
+}
+
+/// Five decimals bring every 8-bit color back unchanged.
+priv fn push_even(mut out: std.bytes.Bytes, v: f64) {
+    let scaled = rounded(v.abs() * 100_000.0)
+    if v < 0.0 && scaled != 0 { out.push_byte('-') }
+    push_fixed(mut out, scaled, 5)
+}
+
+priv fn push_polar(mut out: std.bytes.Bytes, v: [f64; 3]) {
+    push_hue(mut out, v[0])
+    for i: u64 in 1..3 {
+        out.push_byte(' ')
+        push_fixed(mut out, rounded(v[i] * 10_000.0), 2)
+        out.push_byte('%')
+    }
+}
+
+pub fn Color.push(c: Color, space: Space, mut out: std.bytes.Bytes) {
+    match space {
+        .Hex => {
+            out.push_byte('#')
+            for i: u64 in 0..3 { push_hex_byte(mut out, channel_byte(c.rgb[i])) }
+            if c.alpha is .Some(a) { push_hex_byte(mut out, channel_byte(a)) }
+            return
+        }
+        .Oklch => {
+            push_oklch(mut out, c.oklch(), c.alpha)
+            return
+        }
+        .Rgb => {
+            out.push_str("rgb(")
+            for i: u64 in 0..3 {
+                if i != 0 { out.push_byte(' ') }
+                push_fixed(mut out, channel_byte(c.rgb[i]), 0)
+            }
+        }
+        .Hsl => {
+            out.push_str("hsl(")
+            push_polar(mut out, rgb_to_hsl(c.rgb))
+        }
+        .Hwb => {
+            out.push_str("hwb(")
+            push_polar(mut out, rgb_to_hwb(c.rgb))
+        }
+        .Evenlab => {
+            let lab = okcolor.evenlab.from_linear(c.linear())
+            out.push_str("evenlab(")
+            for i: u64 in 0..3 {
+                if i != 0 { out.push_byte(' ') }
+                push_even(mut out, lab[i])
+            }
+        }
+        .Evenlch => {
+            let lch = okcolor.evenlab.to_lch(okcolor.evenlab.from_linear(c.linear()))
+            out.push_str("evenlch(")
+            push_even(mut out, lch[0])
+            out.push_byte(' ')
+            push_even(mut out, lch[1])
+            out.push_byte(' ')
+            push_hue(mut out, lch[2])
+        }
+    }
+    finish(mut out, c.alpha)
+}
