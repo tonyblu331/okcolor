@@ -51,6 +51,8 @@ export interface ScanResult {
   rgb_count: number
   hsl_count: number
   hwb_count: number
+  /** evenlab() and evenlch() calls. They compile to OKLCH and are not legacy colors. */
+  evenlab_count: number
   named_count: number
   gradient_count: number
   unique_count: number

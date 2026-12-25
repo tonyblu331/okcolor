@@ -1,3 +1,4 @@
+use crate::evenlab;
 use crate::math;
 use crate::named;
 use crate::types::RawColor;
@@ -131,6 +132,36 @@ pub fn parse_oklch(tokens: &[&str]) -> Option<RawColor> {
     })
 }
 
+// ─── evenlab() and evenlch() ───
+
+/// `evenlab(L a b)` or `evenlch(L C h)`. Percentages are shares of 1 for
+/// lightness and 0.4 for the rest, and `none` is 0. Browsers know neither
+/// function, so colors outside sRGB are fitted instead of left in place.
+fn parse_evenlab(tokens: &[&str], polar: bool) -> Option<RawColor> {
+    let number = |s: &str, full: f64| {
+        if s.eq_ignore_ascii_case("none") {
+            return Some(0.0);
+        }
+        match s.strip_suffix('%') {
+            Some(n) => Some(finite(n)? * full / 100.0),
+            None => finite(s),
+        }
+    };
+    let l = number(tokens[0], 1.0)?.clamp(0.0, 1.0);
+    let x = number(tokens[1], 0.4)?;
+    let lab = if polar {
+        let h = if tokens[2].eq_ignore_ascii_case("none") {
+            0.0
+        } else {
+            parse_angle(tokens[2])?
+        };
+        evenlab::from_lch([l, x.max(0.0), h])
+    } else {
+        [l, x, number(tokens[2], 0.4)?]
+    };
+    Some(evenlab::to_raw(lab, alpha(&tokens[3..])?))
+}
+
 // ─── color(srgb …) ───
 
 pub fn parse_color_srgb(tokens: &[&str]) -> Option<RawColor> {
@@ -213,6 +244,10 @@ pub fn parse_function(name: &str, body: &str) -> Option<RawColor> {
         parse_hwb(args)
     } else if name.eq_ignore_ascii_case("oklch") {
         parse_oklch(args)
+    } else if name.eq_ignore_ascii_case("evenlch") {
+        parse_evenlab(args, true)
+    } else if name.eq_ignore_ascii_case("evenlab") {
+        parse_evenlab(args, false)
     } else {
         None
     }
@@ -221,7 +256,7 @@ pub fn parse_function(name: &str, body: &str) -> Option<RawColor> {
 // Short CSS decimals fit exactly in a u32. A single f64 division by an
 // exact power of ten gives the correctly rounded result. Keep long and
 // scientific literals on the platform's full-precision conversion path.
-fn finite(s: &str) -> Option<f64> {
+pub fn finite(s: &str) -> Option<f64> {
     let bytes = s.as_bytes();
     let negative = bytes.first() == Some(&b'-');
     let start = usize::from(negative || bytes.first() == Some(&b'+'));
@@ -299,7 +334,7 @@ fn percent(s: &str) -> Option<f64> {
 
 fn parse_angle(s: &str) -> Option<f64> {
     let n = s.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-    let unit = &s[n.len()..];
+    let unit = s.get(n.len()..)?;
     let value = finite(n)?;
     let degrees = if unit.is_empty() || unit.eq_ignore_ascii_case("deg") {
         value

@@ -232,6 +232,7 @@ describe('okcolor CLI E2E', () => {
             "file": "string",
             "stats": {
               "css": "string",
+              "evenlab_count": "number",
               "gradient_count": "number",
               "hex_count": "number",
               "hsl_count": "number",

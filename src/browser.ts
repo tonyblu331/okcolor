@@ -66,6 +66,7 @@ export function auditCss(input: string): ScanResult {
     rgb_count: parsed.rgb_count ?? 0,
     hsl_count: parsed.hsl_count ?? 0,
     hwb_count: parsed.hwb_count ?? 0,
+    evenlab_count: parsed.evenlab_count ?? 0,
     named_count: parsed.named_count ?? 0,
     gradient_count: parsed.gradient_count ?? 0,
     unique_count: parsed.unique_count ?? 0,
@@ -77,7 +78,7 @@ export function colorToOklch(input: string): string | undefined {
   return color_to_oklch(input) ?? undefined
 }
 
-export function convertColor(input: string, toSpace: string): string | undefined {
+export function convertColor(input: string, toSpace = 'evenlch'): string | undefined {
   ensureInit()
   return convert_color(input, toSpace) ?? undefined
 }

@@ -1,3 +1,4 @@
+use crate::evenlab;
 use crate::format;
 use crate::math;
 use crate::parse;
@@ -10,6 +11,8 @@ pub enum Space {
     Hsl,
     Hwb,
     Oklch,
+    Evenlab,
+    Evenlch,
 }
 
 /// Convert a CSS colour value string to the target space.
@@ -26,6 +29,11 @@ pub fn convert(input: &str, to: Space) -> Option<String> {
             format::oklch_to_css(l, c, h, alpha, &mut buf);
             Some(buf)
         }
+        Space::Evenlab => Some(format::evenlab_to_css(evenlab::from_raw(&raw), raw.alpha)),
+        Space::Evenlch => Some(format::evenlch_to_css(
+            evenlab::to_lch(evenlab::from_raw(&raw)),
+            raw.alpha,
+        )),
     }
 }
 

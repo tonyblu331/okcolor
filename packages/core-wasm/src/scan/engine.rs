@@ -5,7 +5,7 @@ use super::sink::{AuditSink, GradientMatch, ScanSink, TransformSink};
 use super::state::{CssScanState, advance_value_state, update_value_state_at};
 use super::token::{
     find_close_paren, is_word_boundary, skip_modern_function, skip_relative_color_function,
-    skip_url_function,
+    skip_url_function, slice,
 };
 use crate::named::NAMED_PAIRS;
 
@@ -43,6 +43,8 @@ static NAMES: Filter = {
         "hsla(",
         "hwb(",
         "color(",
+        "evenlab(",
+        "evenlch(",
         "linear-",
         "radial-",
         "conic-",
@@ -120,7 +122,7 @@ fn scan_impl<S: ScanSink>(input: &str, mut sink: S) -> ScanResult {
 
     while i < len {
         if let Some(skip_to) = ignored_until(i, len, &ignore_ranges, &mut ir_idx) {
-            sink.push_str(&input[i..skip_to]);
+            sink.push_str(slice(input, i, skip_to));
             advance_value_state(bytes, i, skip_to, &mut scan_state);
             i = skip_to;
             continue;
@@ -137,7 +139,7 @@ fn scan_impl<S: ScanSink>(input: &str, mut sink: S) -> ScanResult {
             } else {
                 i = len;
             }
-            sink.push_str(&input[start..i]);
+            sink.push_str(slice(input, start, i));
             continue;
         }
         if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'/' {
@@ -145,7 +147,7 @@ fn scan_impl<S: ScanSink>(input: &str, mut sink: S) -> ScanResult {
             while i < len && bytes[i] != b'\n' {
                 i += 1;
             }
-            sink.push_str(&input[start..i]);
+            sink.push_str(slice(input, start, i));
             continue;
         }
 
@@ -166,7 +168,7 @@ fn scan_impl<S: ScanSink>(input: &str, mut sink: S) -> ScanResult {
                     i += 1;
                 }
             }
-            sink.push_str(&input[start..i]);
+            sink.push_str(slice(input, start, i));
             continue;
         }
 
@@ -194,23 +196,23 @@ fn scan_impl<S: ScanSink>(input: &str, mut sink: S) -> ScanResult {
                 {
                     i = next;
                 } else {
-                    sink.push_str(&input[i..end]);
+                    sink.push_str(slice(input, i, end));
                     i = end;
                 }
                 continue;
             }
             if let Some(end) = skip_url_function(bytes, i) {
-                sink.push_str(&input[i..end]);
+                sink.push_str(slice(input, i, end));
                 i = end;
                 continue;
             }
             if let Some(end) = skip_modern_function(bytes, i) {
-                sink.push_str(&input[i..end]);
+                sink.push_str(slice(input, i, end));
                 i = end;
                 continue;
             }
             if let Some(end) = skip_relative_color_function(bytes, i) {
-                sink.push_str(&input[i..end]);
+                sink.push_str(slice(input, i, end));
                 i = end;
                 continue;
             }

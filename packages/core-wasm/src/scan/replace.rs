@@ -36,6 +36,7 @@ enum ColorKind {
     Rgb,
     Hsl,
     Hwb,
+    Evenlab,
     Named,
 }
 
@@ -46,6 +47,7 @@ impl ColorKind {
             Self::Rgb => stat.rgb_count += 1,
             Self::Hsl => stat.hsl_count += 1,
             Self::Hwb => stat.hwb_count += 1,
+            Self::Evenlab => stat.evenlab_count += 1,
             Self::Named => stat.named_count += 1,
         }
     }
@@ -109,6 +111,7 @@ fn match_color_at(
             "rgb" | "color" => ColorKind::Rgb,
             "hsl" => ColorKind::Hsl,
             "hwb" => ColorKind::Hwb,
+            "evenlab" | "evenlch" => ColorKind::Evenlab,
             _ => return None,
         };
         return Some(ColorMatch {

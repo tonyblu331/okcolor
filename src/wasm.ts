@@ -135,6 +135,7 @@ export function auditCss(input: string): ScanResult {
     rgb_count: p.rgb_count ?? 0,
     hsl_count: p.hsl_count ?? 0,
     hwb_count: p.hwb_count ?? 0,
+    evenlab_count: p.evenlab_count ?? 0,
     named_count: p.named_count ?? 0,
     gradient_count: p.gradient_count ?? 0,
     unique_count: p.unique_count ?? 0,
@@ -148,8 +149,8 @@ export function colorToOklch(input: string): string | undefined {
   return result ?? undefined
 }
 
-/** Convert a CSS colour value to any supported space. */
-export function convertColor(input: string, toSpace: string): string | undefined {
+/** Convert a CSS colour value to any supported space. Evenlch unless another space is named. */
+export function convertColor(input: string, toSpace = 'evenlch'): string | undefined {
   ensureInit()
   const result = convertColorFn(input, toSpace)
   return result ?? undefined

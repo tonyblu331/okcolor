@@ -1,7 +1,9 @@
 use super::ScanResult;
-use super::gradient::{interpolation_prefix, process_gradient_inner};
+use super::gradient::{
+    GEOMETRY_PREFIX, add_evenlab_stops, interpolation_prefix, process_gradient_inner,
+};
 use super::replace::{replace_at_audit, replace_at_transform};
-use super::token::push_next_char;
+use super::token::{push_next_char, slice};
 
 pub(super) struct TransformSink {
     css: String,
@@ -83,12 +85,23 @@ impl ScanSink for TransformSink {
         stat: &mut ScanResult,
     ) {
         let start = gradient.name_end + 1;
-        let inner = &gradient.input[start..gradient.close];
-        self.css.push_str(&gradient.input[*i..start]);
+        let inner = slice(gradient.input, start, gradient.close);
+        self.css.push_str(slice(gradient.input, *i, start));
         let checkpoint = self.css.len();
-        self.css.push_str(interpolation_prefix(inner.as_bytes()));
+        let prefix = interpolation_prefix(inner.as_bytes());
+        self.css.push_str(prefix);
+        // Added stops shift offsets, so gradients with ignored parts keep theirs.
+        let ignored = gradient
+            .ignore_ranges
+            .iter()
+            .any(|&(from, to)| from < gradient.close && to > start);
+        let expanded = if prefix.is_empty() || ignored {
+            None
+        } else {
+            add_evenlab_stops(inner, prefix == GEOMETRY_PREFIX)
+        };
         let transformed = process_gradient_inner(
-            inner,
+            expanded.as_deref().unwrap_or(inner),
             stat,
             Some(&mut self.css),
             start,
@@ -136,7 +149,7 @@ impl ScanSink for AuditSink {
         stat: &mut ScanResult,
     ) {
         let start = gradient.name_end + 1;
-        let inner = &gradient.input[start..gradient.close];
+        let inner = slice(gradient.input, start, gradient.close);
         if process_gradient_inner(inner, stat, None, start, gradient.ignore_ranges) > 0 {
             stat.gradient_count += 1;
         }

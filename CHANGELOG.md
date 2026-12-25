@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Evenlab and Evenlch ([meetevenlab.vercel.app](https://meetevenlab.vercel.app)): `evenlab()` and `evenlch()` compile to `oklch()` in CSS and tokens, and both are spaces for `convertColor()` and `okcolor convert`. Audits report them as `evenlab_count`.
+- The Vite plugin warns about `evenlab()` and `evenlch()` calls that cannot be compiled.
 - Astro Starlight documentation site with API reference, benchmarks, and playground
 - GitHub Actions workflows for CI, docs deployment, and automated releases
 - GitHub issue and PR templates
@@ -23,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `okcolor convert <color>` returns `evenlch()` instead of `oklch()` when `--to` is absent. Use `--to oklch` for the old output. The space argument of `convertColor()` is now optional, with the same default.
+- **Breaking:** gradients without an interpolation space get `in oklab` and extra color stops that follow Evenlab blending, instead of `in oklch`. They look different: opposite hues blend straight instead of through the hues between them. Write `in oklch` in a gradient to keep the old look.
 - `Scanner` performance: removed dead `O(N²)` line-tracking code
 - `parse_color`: eliminated `to_lowercase()` allocation via `Cow<str>`
 - `classify()`: eliminated double `try_match_color_at` call per color

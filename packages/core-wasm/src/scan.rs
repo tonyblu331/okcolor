@@ -9,6 +9,8 @@ pub struct ScanResult {
     pub rgb_count: u32,
     pub hsl_count: u32,
     pub hwb_count: u32,
+    /// evenlab() and evenlch(). Compiled like legacy colors, not counted as such.
+    pub evenlab_count: u32,
     pub named_count: u32,
     pub gradient_count: u32,
     pub unique_count: u32,
@@ -159,9 +161,9 @@ mod tests {
     }
 
     #[test]
-    fn gradient_injects_oklch() {
+    fn gradient_injects_oklab() {
         let result = transform_css("a { background: linear-gradient(red, blue); }");
-        assert!(result.contains("in oklch"));
+        assert!(result.contains("in oklab"));
         assert!(result.contains("oklch("));
     }
 
@@ -185,7 +187,7 @@ mod tests {
             let input = format!("a {{ background: {grad}(red, blue); }}");
             let result = transform_css(&input);
             assert!(result.contains("oklch("), "missing oklch in {grad}");
-            assert!(result.contains("in oklch"), "missing 'in oklch' in {grad}");
+            assert!(result.contains("in oklab"), "missing 'in oklab' in {grad}");
         }
     }
 

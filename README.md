@@ -98,6 +98,7 @@ npx @tonybonet/okcolor check ./src --max-legacy-colors=10
 npx @tonybonet/okcolor scope ./src
 
 # Convert a single color
+npx @tonybonet/okcolor convert "#ff5a00"            # evenlch(0.60406 0.38736 42.28)
 npx @tonybonet/okcolor convert "#ff5a00" --to oklch
 
 # Compile color tokens with P3 enhancement
@@ -166,10 +167,21 @@ The generated CSS keeps sRGB fallback values first, then emits guarded Display P
 | `rgb(255, 0, 0)`             | `oklch(62.8% 0.25768 29.23)`                                                         |
 | `hsl(0, 100%, 50%)`          | `oklch(62.8% 0.25768 29.23)`                                                         |
 | `hwb(0 0% 0%)`               | `oklch(62.8% 0.25768 29.23)`                                                         |
+| `evenlch(.62 .15 250)`       | `oklch(67.06% 0.05377 244.69)`                                                       |
 | `red`                        | `oklch(62.8% 0.25768 29.23)`                                                         |
-| `linear-gradient(red, blue)` | `linear-gradient(in oklch, oklch(62.8% 0.25768 29.23), oklch(45.2% 0.31321 264.05))` |
+| `linear-gradient(red, blue)` | `linear-gradient(in oklab, oklch(62.8% 0.25768 29.23), oklch(59.69% 0.18506 21.53) 12.5%, oklch(56.92% 0.13775 9.68) 25%, oklch(51.96% 0.10401 331.68) 50%, oklch(47.65% 0.15327 292.38) 75%, oklch(45.98% 0.21381 277.7) 87.5%, oklch(45.2% 0.31321 264.05))` |
 
 Modern colors (`oklch()`, `oklab()`, `color(display-p3 ...)`, `color-mix()`, `light-dark()`) pass through untouched.
+
+## Evenlab
+
+[Evenlab](https://meetevenlab.vercel.app) is a color space in which one lightness means one contrast, whatever the hue. Evenlch is the same space written as lightness, chroma and hue.
+
+- **Write it in your CSS.** `evenlch(.62 .15 250)` and `evenlab(.5 -.1 .1 / 50%)` compile to `oklch()`. Browsers cannot read either function, so the values must be literal. The Vite plugin warns about calls with `var()`, `calc()` or `from`.
+- **Convert with it.** `okcolor convert` and `convertColor()` return `evenlch()` unless you name another space.
+- **Gradients follow it.** okcolor adds the color stops that make the browser's blend match Evenlab's, and `in oklab` between them. A gradient that already names an interpolation space keeps it and gets no stops. Where positions are only known in the browser (`var()`, `calc()`, mixed units, color hints), only `in oklab` is added.
+
+Colors that sRGB cannot show lose chroma and keep their lightness. The Evenlab helpers for shades, charts and text color are not part of okcolor.
 
 ## What gets transformed
 

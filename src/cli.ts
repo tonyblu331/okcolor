@@ -24,7 +24,7 @@ const EMBEDDED_STYLE_EXTS = new Set(['.vue', '.svelte', '.astro'])
 const STYLE_BLOCK_RE = /<style[^>]*>([\s\S]*?)<\/style>/gi
 const CONCURRENCY = 32
 
-const SPACES = ['hex', 'rgb', 'hsl', 'hwb', 'oklch'] as const
+const SPACES = ['evenlch', 'evenlab', 'oklch', 'hex', 'rgb', 'hsl', 'hwb'] as const
 
 function showHelp(stream: 'stdout' | 'stderr' = 'stdout'): void {
   const message = `
@@ -41,8 +41,9 @@ function showHelp(stream: 'stdout' | 'stderr' = 'stdout'): void {
       Find color issues (malformed hex, low contrast, etc.).
 
     okcolor convert <color|tokens.json> [--to <space>] [--out <file>]
-      Convert a single color between spaces.
-      Supported spaces: hex, rgb, hsl, hwb, oklch
+      Convert a single color between spaces. The default is evenlch.
+      Supported spaces: evenlch, evenlab, oklch, hex, rgb, hsl, hwb
+      Browsers cannot read evenlch() or evenlab(): use them in CSS that okcolor builds.
 
     okcolor expand <color|tokens.json> [--gamut p3] [--amount 0.75] [--format json] [--out <file>] [--wcag2 aa|aaa] [--min-contrast N]
       Create controlled wide-gamut OKLCH enhancement.
@@ -608,7 +609,7 @@ async function runConvert(args: CliArgs): Promise<number> {
     return 0
   }
 
-  const space = args.toSpace?.toLowerCase() ?? 'oklch'
+  const space = args.toSpace?.toLowerCase() ?? 'evenlch'
   if (!(SPACES as readonly string[]).includes(space)) {
     console.error(`Unsupported space: ${space}. Use: ${SPACES.join(', ')}`)
     return 1

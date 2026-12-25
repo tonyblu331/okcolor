@@ -13,8 +13,14 @@ pub(super) fn is_word_boundary(bytes: &[u8], i: usize) -> bool {
     !is_css_ident_byte(bytes[i - 1])
 }
 
+/// `&input[start..end]`, which still panics on a bad range. Indexing would link
+/// a Unicode-aware panic message, several kilobytes of the WASM budget.
+pub(super) fn slice(input: &str, start: usize, end: usize) -> &str {
+    input.get(start..end).unwrap()
+}
+
 pub(super) fn push_next_char(input: &str, i: &mut usize, out: &mut String) {
-    let ch = input[*i..]
+    let ch = slice(input, *i, input.len())
         .chars()
         .next()
         .expect("cursor must point inside input");
@@ -88,6 +94,8 @@ pub(super) fn func_color_type(bytes: &[u8], i: usize) -> Option<(usize, &'static
         (b"hsla", "hsl"),
         (b"hwb", "hwb"),
         (b"color", "color"),
+        (b"evenlab", "evenlab"),
+        (b"evenlch", "evenlch"),
     ] {
         if starts_with_ignore_ascii_case(&bytes[i..], name) {
             let after = i + name.len();

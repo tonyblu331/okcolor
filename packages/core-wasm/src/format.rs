@@ -7,13 +7,15 @@ pub fn srgb_to_hex(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
     let ri = (r.clamp(0.0, 1.0) * 255.0).round() as u8;
     let gi = (g.clamp(0.0, 1.0) * 255.0).round() as u8;
     let bi = (b.clamp(0.0, 1.0) * 255.0).round() as u8;
-    match alpha {
-        Some(a) => format!(
-            "#{ri:02x}{gi:02x}{bi:02x}{:02x}",
-            (a.clamp(0.0, 1.0) * 255.0).round() as u8
-        ),
-        None => format!("#{ri:02x}{gi:02x}{bi:02x}"),
+    let mut out = String::with_capacity(9);
+    out.push('#');
+    let alpha = alpha.map(|a| (a.clamp(0.0, 1.0) * 255.0).round() as u8);
+    for byte in [ri, gi, bi].into_iter().chain(alpha) {
+        for digit in [byte >> 4, byte & 15] {
+            out.push(char::from(b"0123456789abcdef"[digit as usize]));
+        }
     }
+    out
 }
 
 // Alpha is not quantized to the display precision of the color channels.
@@ -74,6 +76,38 @@ pub fn srgb_to_hsl(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
 
 pub fn srgb_to_hwb(r: f64, g: f64, b: f64, alpha: Option<f64>) -> String {
     polar_css("hwb(", math::srgb_to_hwb(r, g, b), alpha)
+}
+
+/// `evenlch(L C h)`, with L and C as plain numbers as Evenlab writes them.
+/// Five decimals bring every 8-bit color back unchanged.
+pub fn evenlch_to_css([l, c, h]: [f64; 3], alpha: Option<f64>) -> String {
+    let mut out = String::with_capacity(40);
+    out.push_str("evenlch(");
+    decimal(&mut out, (l * 100_000.0).round() as u32, 100_000);
+    out.push(' ');
+    decimal(&mut out, (c * 100_000.0).round() as u32, 100_000);
+    out.push(' ');
+    decimal(&mut out, (h * 100.0).round() as u32 % 36_000, 100);
+    finish_css(out, alpha)
+}
+
+pub fn evenlab_to_css(lab: [f64; 3], alpha: Option<f64>) -> String {
+    let mut out = String::with_capacity(40);
+    out.push_str("evenlab");
+    for (i, v) in lab.into_iter().enumerate() {
+        out.push(if i == 0 { '(' } else { ' ' });
+        let scaled = (v * 100_000.0).round() as i32;
+        if scaled < 0 {
+            out.push('-');
+        }
+        decimal(&mut out, scaled.unsigned_abs(), 100_000);
+    }
+    finish_css(out, alpha)
+}
+
+/// A gradient position. It may be negative or, in pixels, exceed 999.
+pub fn position(value: f64) -> String {
+    alpha_string((value * 10_000.0).round() / 10_000.0)
 }
 
 // Write a nonnegative, already rounded fixed-point value. The scale is a

@@ -26,6 +26,7 @@ The CLI is the automation surface for okcolor: audit frontend color debt, conver
 Convert a single color faithfully, or compile token JSON as sRGB fallback CSS:
 
 ```bash
+okcolor convert "#ff5a00" # evenlch() by default
 okcolor convert "#ff5a00" --to oklch
 okcolor convert ./tokens.json --out ./colors.css
 ```

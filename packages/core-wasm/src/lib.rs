@@ -1,5 +1,6 @@
 mod cache;
 mod convert;
+mod evenlab;
 mod format;
 mod gamut;
 mod math;
@@ -30,6 +31,8 @@ pub fn audit_css(input: &str) -> String {
         + &r.hsl_count.to_string()
         + r#","hwb_count":"#
         + &r.hwb_count.to_string()
+        + r#","evenlab_count":"#
+        + &r.evenlab_count.to_string()
         + r#","named_count":"#
         + &r.named_count.to_string()
         + r#","gradient_count":"#
@@ -44,7 +47,7 @@ pub fn audit_css(input: &str) -> String {
 /// Convert an individual CSS colour value to OKLCH.
 ///
 /// Recognises the same formats as the scanner: hex, rgb(), hsl(), hwb(),
-/// color(srgb …), and named colours.
+/// color(srgb …), evenlab(), evenlch(), and named colours.
 /// Returns `null` if the input is not a recognised colour.
 #[wasm_bindgen]
 pub fn color_to_oklch(input: &str) -> Option<String> {
@@ -65,6 +68,8 @@ pub fn convert_color(input: &str, to_space: &str) -> Option<String> {
         "hsl" => convert::Space::Hsl,
         "hwb" => convert::Space::Hwb,
         "oklch" => convert::Space::Oklch,
+        "evenlab" => convert::Space::Evenlab,
+        "evenlch" => convert::Space::Evenlch,
         _ => return None,
     };
     convert::convert(input, space)

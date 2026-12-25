@@ -43,7 +43,7 @@ pub fn srgb8_luminance(r: u8, g: u8, b: u8) -> f64 {
 }
 
 /// Gamma-decode a single float sRGB channel (may be negative, out of band).
-fn srgb_gamma_to_linear(c: f64) -> f64 {
+pub fn srgb_gamma_to_linear(c: f64) -> f64 {
     let abs_c = c.abs();
     let linear = if abs_c <= 0.04045 {
         abs_c / 12.92
@@ -53,8 +53,8 @@ fn srgb_gamma_to_linear(c: f64) -> f64 {
     c.signum() * linear
 }
 
-/// Core transform: linear sRGB → OKLCH.
-fn linear_rgb_to_oklch(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+/// Linear sRGB → OKLab.
+pub fn linear_rgb_to_oklab([r, g, b]: [f64; 3]) -> [f64; 3] {
     // sRGB → LMS
     let l = SRGB_TO_LMS[0][0] * r + SRGB_TO_LMS[0][1] * g + SRGB_TO_LMS[0][2] * b;
     let m = SRGB_TO_LMS[1][0] * r + SRGB_TO_LMS[1][1] * g + SRGB_TO_LMS[1][2] * b;
@@ -69,6 +69,13 @@ fn linear_rgb_to_oklch(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
     let lab_l = LMS_TO_OKLAB[0][0] * l_ + LMS_TO_OKLAB[0][1] * m_ + LMS_TO_OKLAB[0][2] * s_;
     let lab_a = LMS_TO_OKLAB[1][0] * l_ + LMS_TO_OKLAB[1][1] * m_ + LMS_TO_OKLAB[1][2] * s_;
     let lab_b = LMS_TO_OKLAB[2][0] * l_ + LMS_TO_OKLAB[2][1] * m_ + LMS_TO_OKLAB[2][2] * s_;
+
+    [lab_l, lab_a, lab_b]
+}
+
+/// Core transform: linear sRGB → OKLCH.
+fn linear_rgb_to_oklch(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+    let [lab_l, lab_a, lab_b] = linear_rgb_to_oklab([r, g, b]);
 
     // OKLab → OKLCH
     let c = (lab_a * lab_a + lab_b * lab_b).sqrt();
@@ -168,7 +175,7 @@ pub fn hwb_to_srgb(h: f64, w: f64, b: f64) -> (f64, f64, f64) {
 // ── sRGB gamma encode ──────────────────────────────────────────────────
 
 /// Gamma-encode a linear sRGB channel (inverse of `srgb_gamma_to_linear`).
-fn srgb_linear_to_gamma(c: f64) -> f64 {
+pub fn srgb_linear_to_gamma(c: f64) -> f64 {
     let abs_c = c.abs();
     let gamma = if abs_c <= 0.0031308 {
         abs_c * 12.92

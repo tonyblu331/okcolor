@@ -6,6 +6,8 @@ import type { OkColorOptions } from './types.js'
 const CSS_RE = /\.(css|scss|sass|less|styl|stylus)$/i
 const STYLE_RE = /\.(vue|svelte|astro)$/i
 const STYLE_BLOCK_RE = /(<style[^>]*>)([\s\S]*?)(<\/style>)/gi
+// Browsers know neither function, so a call that is left over loses its declaration.
+const EVENLAB_LEFT_RE = /(?<![\w-])evenl(?:ab|ch)\s*\(/i
 const STYLE_QUERY_RE = /(?:^|[?&#])type=style(?:$|[&#])/i
 
 function cleanUrl(id: string): string {
@@ -24,6 +26,13 @@ function isQueriedId(id: string, file: string): boolean {
 
 function warnTransformFailed(id: string, error: unknown): void {
   console.warn(`[okcolor] transform failed for ${id}:`, error instanceof Error ? error.message : error)
+}
+
+function warnEvenlabLeft(id: string, css: string): void {
+  if (!EVENLAB_LEFT_RE.test(css.replace(/\/\*[\s\S]*?\*\//g, ''))) return
+  console.warn(
+    `[okcolor] ${id}: an evenlab() or evenlch() call could not be compiled and browsers cannot read it. Use literal values, without var(), calc() or "from".`,
+  )
 }
 
 function fnv1a(input: string): number {
@@ -71,6 +80,7 @@ export function okColor(options?: OkColorOptions): Plugin {
         try {
           const transformed = transformCss(code, ignoreComment)
           output = transformed === code ? undefined : transformed
+          warnEvenlabLeft(id, transformed)
         } catch (e) {
           warnTransformFailed(id, e)
           output = undefined
@@ -90,6 +100,7 @@ function transformEmbeddedStyles(source: string, id: string, ignoreComment?: str
   return source.replace(STYLE_BLOCK_RE, (_match, open, css, close) => {
     try {
       const transformed = transformCss(css, ignoreComment)
+      warnEvenlabLeft(id, transformed)
       return open + transformed + close
     } catch (e) {
       warnTransformFailed(id, e)

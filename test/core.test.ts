@@ -460,9 +460,9 @@ describe('JS engine core', () => {
     expect(stats.rgb_count).toBe(1)
   })
 
-  it('transforms gradient colors and injects in oklch', () => {
+  it('transforms gradient colors and injects in oklab', () => {
     const out = transformCss('background: linear-gradient(to right, #ff0000, #00ff00);')
-    expect(out).toContain('linear-gradient(in oklch to right,')
+    expect(out).toContain('linear-gradient(in oklab to right,')
     expect(out).toContain('oklch(')
     expect(out).not.toContain('#ff0000')
   })
@@ -479,7 +479,7 @@ describe('JS engine core', () => {
   ])('keeps %s gradient geometry in the interpolation prelude for %s', (kind, geometry) => {
     const css = `background: ${kind}-gradient(${geometry}, red, #fff);`
     const out = transformCss(css)
-    expect(out).toContain(`gradient(in oklch ${geometry}, oklch(`)
+    expect(out).toContain(`gradient(in oklab ${geometry}, oklch(`)
     expect(transformCss(out)).toBe(out)
     expect(auditCss(css).gradient_count).toBe(1)
   })
@@ -495,7 +495,7 @@ describe('JS engine core', () => {
   it('transforms uppercase CSS color functions and gradients', () => {
     const out = transformCss('color: RGB(255, 0, 0); background: LINEAR-GRADIENT(RED, BLUE);')
     expect(out).toContain('color: oklch(')
-    expect(out).toContain('LINEAR-GRADIENT(in oklch,')
+    expect(out).toContain('LINEAR-GRADIENT(in oklab,')
     expect(out).not.toContain('RGB(')
     expect(out).not.toContain('RED')
 
@@ -572,7 +572,7 @@ describe('JS engine core', () => {
 .after { color: red; }`
     const out = transformCss(css)
     expect(out).toContain('// ) red')
-    expect(out).toContain('linear-gradient(in oklch,')
+    expect(out).toContain('linear-gradient(in oklab,')
     expect(out).not.toContain('\n  blue\n')
     expect(out).not.toContain('color: red')
 
@@ -584,14 +584,13 @@ describe('JS engine core', () => {
 
   it('preserves existing gradient interpolation hint', () => {
     const out = transformCss('background: linear-gradient(in oklab, #ff0000, blue);')
-    expect(out).toContain('linear-gradient(in oklab,')
-    expect(out).not.toContain('in oklch')
+    expect(out).toBe('background: linear-gradient(in oklab, oklch(62.8% 0.25768 29.23), oklch(45.2% 0.31321 264.05));')
   })
 
   it('preserves existing non-oklab gradient interpolation hints', () => {
     const out = transformCss('background: linear-gradient(in srgb, red, blue);')
     expect(out).toContain('linear-gradient(in srgb,')
-    expect(out).not.toContain('linear-gradient(in oklch, in srgb')
+    expect(out).not.toContain('linear-gradient(in oklab, in srgb')
     expect(out).not.toContain('red')
     expect(out).not.toContain('blue')
   })
@@ -599,7 +598,7 @@ describe('JS engine core', () => {
   it('preserves existing gradient interpolation hints after leading comments', () => {
     const out = transformCss('background: linear-gradient(/* keep */ in srgb, red, blue);')
     expect(out).toContain('linear-gradient(/* keep */ in srgb,')
-    expect(out).not.toContain('linear-gradient(in oklch, /* keep */ in srgb')
+    expect(out).not.toContain('linear-gradient(in oklab, /* keep */ in srgb')
     expect(out).not.toContain('red')
     expect(out).not.toContain('blue')
   })
@@ -607,20 +606,20 @@ describe('JS engine core', () => {
   it('preserves gradient interpolation hints after angle or comments', () => {
     const angled = transformCss('background: linear-gradient(90deg in srgb, red, blue);')
     expect(angled).toContain('linear-gradient(90deg in srgb,')
-    expect(angled).not.toContain('linear-gradient(in oklch, 90deg in srgb')
+    expect(angled).not.toContain('linear-gradient(in oklab, 90deg in srgb')
     expect(angled).not.toContain('red')
     expect(angled).not.toContain('blue')
 
     const commented = transformCss('background: linear-gradient(in/**/srgb, red, blue);')
     expect(commented).toContain('linear-gradient(in/**/srgb,')
-    expect(commented).not.toContain('linear-gradient(in oklch, in/**/srgb')
+    expect(commented).not.toContain('linear-gradient(in oklab, in/**/srgb')
     expect(commented).not.toContain('red')
     expect(commented).not.toContain('blue')
   })
 
   it('does not treat nested modern function interpolation as gradient interpolation', () => {
     const out = transformCss('background: linear-gradient(color-mix(in srgb, red, blue), green);')
-    expect(out).toContain('linear-gradient(in oklch, color-mix(in srgb, red, blue),')
+    expect(out).toContain('linear-gradient(in oklab, color-mix(in srgb, red, blue),')
     expect(out).not.toContain(', green)')
   })
 
@@ -631,7 +630,7 @@ describe('JS engine core', () => {
   blue
 );`
     const out = transformCss(css)
-    expect(out).toContain('linear-gradient(in oklch,')
+    expect(out).toContain('linear-gradient(in oklab,')
     expect(out).toContain('// in srgb')
     expect(out).not.toContain('\n  red,')
     expect(out).not.toContain('\n  blue\n')
@@ -639,7 +638,7 @@ describe('JS engine core', () => {
 
   it('skips var() inside gradients', () => {
     const out = transformCss('background: linear-gradient(to bottom, var(--start), blue);')
-    expect(out).toContain('linear-gradient(in oklch to bottom,')
+    expect(out).toContain('linear-gradient(in oklab to bottom,')
     expect(out).toContain('var(--start)')
   })
 

@@ -100,7 +100,7 @@ transformCss(`
     background: linear-gradient(#00f, #0f0);
   }
 `)
-// => all colors converted, gradient gets 'in oklch' hint
+// => all colors converted, the gradient follows Evenlab blending
 
 // Idempotent: second pass is a no-op
 const first = transformCss('.btn { color: #ff0000; }')
@@ -108,7 +108,7 @@ const second = transformCss(first)
 console.log(first === second) // true
 ```
 
-Gradient color stops get `in oklch` injected for perceptually uniform interpolation. Modern CSS functions (`oklch()`, `oklab()`, `lab()`, `lch()`, `color-mix()`, `light-dark()`, relative colors, `var()`, `calc()`, etc.) pass through untouched.
+`evenlab()` and `evenlch()` with literal values compile to `oklch()`. Gradients get `in oklab` and the extra color stops that make them follow [Evenlab](https://meetevenlab.vercel.app) blending; one that already names an interpolation space keeps it. Modern CSS functions (`oklch()`, `oklab()`, `lab()`, `lch()`, `color-mix()`, `light-dark()`, relative colors, `var()`, `calc()`, etc.) pass through untouched.
 
 ### Scanner rules
 
@@ -159,6 +159,7 @@ interface ScanResult {
   rgb_count: number // rgb(), rgba()
   hsl_count: number // hsl(), hsla()
   hwb_count: number // hwb()
+  evenlab_count: number // evenlab() and evenlch(), not part of legacy_count
   named_count: number // red, blue, etc.
   gradient_count: number // linear/radial/conic-gradient
   unique_count: number // Unique colors (by cache key)
@@ -434,6 +435,7 @@ Embedded style transform failures are logged as `[okcolor]` warnings and return 
 npx @tonybonet/okcolor audit ./src
 
 # Convert a single color
+npx @tonybonet/okcolor convert "#ff5a00" # evenlch() by default
 npx @tonybonet/okcolor convert "#ff5a00" --to oklch
 
 # Compile token JSON into CSS and a report
