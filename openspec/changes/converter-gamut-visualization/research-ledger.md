@@ -14,7 +14,7 @@ created: 2026-06-01
 
 - **URL:** https://oklch.com/
 - **Repo:** https://github.com/evilmartians/oklch-picker
-- **Screenshot:** `G:/Antonio Bonet/okcolor/.tmp-review/oklch-research/evilmartians-oklch-picker-product.png`
+- **Screenshot:** `2fd0dff:.tmp-review/oklch-research/evilmartians-oklch-picker-product.png`
 - **Source status:** implementation reference.
 - **Learned:** The UI is graph-first. It shows P3/fallback swatches, numeric OKLCH/RGB
   values, and separate graph cards for lightness/chroma/hue. It has toggles for graph
@@ -39,8 +39,8 @@ created: 2026-06-01
 
 - **URL:** https://bottosson.github.io/posts/gamutclipping/
 - **Screenshots:**
-  - `G:/Antonio Bonet/okcolor/.tmp-review/oklch-research/bottosson-red-clipped-chroma.png`
-  - `G:/Antonio Bonet/okcolor/.tmp-review/oklch-research/bottosson-yellowgreen-clipped-chroma.png`
+  - `2fd0dff:.tmp-review/oklch-research/bottosson-red-clipped-chroma.png`
+  - `2fd0dff:.tmp-review/oklch-research/bottosson-yellowgreen-clipped-chroma.png`
 - **Source status:** algorithm/reference article.
 - **Learned:** Gamut clipping is about finding real intersections with the gamut boundary.
   The diagrams show lightness/chroma slices and projection paths, not decorative color
@@ -69,7 +69,7 @@ created: 2026-06-01
 ### Volume
 
 - **URL:** https://www.volumecolor.io/
-- **Screenshot:** `G:/Antonio Bonet/okcolor/.tmp-review/oklch-research/volume-3d-oklch.png`
+- **Screenshot:** `2fd0dff:.tmp-review/oklch-research/volume-3d-oklch.png`
 - **Source status:** product/UI reference.
 - **Learned:** The product direction treats color palettes as navigable geometry/volume.
 - **Implementation lesson:** okcolor should not copy the marketing visual style, but the
