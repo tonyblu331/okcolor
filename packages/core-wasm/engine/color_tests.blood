@@ -1,0 +1,124 @@
+/// Color maths against known values and against its own inverses.
+namespace okcolor
+
+priv fn close(a: [f64; 3], b: [f64; 3], tolerance: f64) -> bool {
+    for i: u64 in 0..3 {
+        if !((a[i] - b[i]).abs() < tolerance) { return false }
+    }
+    true
+}
+
+/// Colors spread over the whole cube.
+priv fn sample(n: u32) -> Color { rgb8((n * 40_503) % 0x1000000) }
+
+test "primaries have the published OKLCH values" {
+    assert close(rgb8(0xff0000).oklch(), [0.62796, 0.25768, 29.2339], 0.0001)
+    assert close(rgb8(0x00ff00).oklch(), [0.86644, 0.29483, 142.4953], 0.0001)
+    assert close(rgb8(0x0000ff).oklch(), [0.45201, 0.31321, 264.0520], 0.001)
+}
+
+test "grays have no chroma" {
+    for v: u32 in 0..256 {
+        let lch = rgb8(v * 0x10101).oklch()
+        assert lch[1] < 0.000001
+    }
+    assert close(rgb8(0xffffff).oklch(), [1.0, 0.0, 0.0], 0.000001)
+    assert close(rgb8(0).oklch(), [0.0, 0.0, 0.0], 0.000001)
+}
+
+test "a negative channel still computes" {
+    let color = Color { rgb: [-0.5, 0.0, 0.0], alpha: .None }
+    for x in color.oklch() { assert x.is_finite() }
+}
+
+test "OKLCH, HSL and HWB return the color they came from" {
+    for n: u32 in 0..4096 {
+        let color = sample(n)
+        assert close(oklch_to_rgb(color.oklch()), color.rgb, 0.0001)
+        let hsl = rgb_to_hsl(color.rgb)
+        assert close(hsl_to_rgb(hsl[0], hsl[1], hsl[2]), color.rgb, 0.000001)
+        let hwb = rgb_to_hwb(color.rgb)
+        assert close(hwb_to_rgb(hwb[0], hwb[1], hwb[2]), color.rgb, 0.000001)
+    }
+}
+
+test "HSL and HWB follow the CSS formulas" {
+    assert close(hsl_to_rgb(240.0, 1.0, 0.5), [0.0, 0.0, 1.0], 0.000001)
+    assert close(hsl_to_rgb(0.0, 0.0, 0.5), [0.5, 0.5, 0.5], 0.000001)
+    assert close(hwb_to_rgb(0.0, 0.5, 0.5), [0.5, 0.5, 0.5], 0.000001)
+    assert close(hwb_to_rgb(0.0, 0.2, 0.3), [0.7, 0.2, 0.2], 0.000001)
+    assert close(hwb_to_rgb(0.0, 0.0, 1.0), [0.0, 0.0, 0.0], 0.000001)
+}
+
+test "cube_root matches the exact one" {
+    for n: u32 in 0..20_000 {
+        let x = n.to_f64() / 10_000.0
+        let exact = std.f64.cbrt(x)
+        assert (cube_root(x) - exact).abs() <= exact * 0.000000000001
+        assert cube_root(-x) == -cube_root(x)
+    }
+}
+
+test "chroma_max is the last step inside the gamut" {
+    for degree: u32 in 0..360 {
+        let h = degree.to_f64()
+        for gamut in [Gamut.Srgb, Gamut.DisplayP3] {
+            for l in [0.01f64, 0.1, 0.5, 0.9, 0.99] {
+                let c = chroma_max(l, h, gamut)
+                assert in_gamut([l, c, h], gamut)
+                assert !in_gamut([l, c + 0.00001, h], gamut)
+            }
+            assert chroma_max(0.0, h, gamut) == 0.0
+            assert chroma_max(1.0, h, gamut) == 0.0
+        }
+    }
+}
+
+test "chroma changes stay inside the gamut" {
+    let wider = expand_chroma([0.681, 0.211, 41.8], .DisplayP3, 0.75)
+    assert wider.chroma > 0.211
+    assert wider.in_gamut
+    let neutral = expand_chroma([0.6, 0.005, 0.0], .DisplayP3, 1.0)
+    assert neutral.chroma == 0.005
+    assert neutral.neutral_skipped
+    for gamut in [Gamut.Srgb, Gamut.DisplayP3] {
+        let fitted = fit_chroma([0.65, 0.4, 30.0], gamut)
+        assert fitted.chroma < 0.4
+        assert fitted.in_gamut
+        assert in_gamut([0.65, fitted.chroma, 30.0], gamut)
+    }
+}
+
+test "luminance runs from black to white" {
+    assert oklch_luminance([0.0, 0.0, 0.0]) == 0.0
+    assert oklch_luminance([1.0, 0.0, 0.0]) > 0.99
+    assert srgb_luminance(0) == 0.0
+    assert (srgb_luminance(0xffffff) - 1.0).abs() < 0.000001
+}
+
+test "Evenlab and Evenlch return the color they came from" {
+    for n: u32 in 0..4096 {
+        let color = sample(n)
+        let lab = okcolor.evenlab.from_linear(color.linear())
+        assert close(okcolor.evenlab.to_rgb(lab), color.rgb, 0.000001)
+        let back = okcolor.evenlab.from_lch(okcolor.evenlab.to_lch(lab))
+        assert close(okcolor.evenlab.to_rgb(back), color.rgb, 0.000001)
+    }
+}
+
+test "Evenlab keeps lightness when chroma is too high" {
+    for degree: u32 in 0..360 {
+        for l in [0.1f64, 0.5, 0.9] {
+            let rgb = okcolor.evenlab.to_rgb(okcolor.evenlab.from_lch([l, 0.8, degree.to_f64()]))
+            let lab = okcolor.evenlab.from_linear(Color { rgb, alpha: .None }.linear())
+            assert (lab[0] - l).abs() < 0.001
+        }
+    }
+}
+
+test "Evenlab stays finite for extreme input" {
+    let extremes: [[f64; 3]; 3] = [[9.0, 1.0e300, -1.0e300], [-1.0, 0.5, 0.0], [0.5, 1.0e9, 0.0]]
+    for lab in extremes {
+        for x in okcolor.evenlab.to_rgb(lab) { assert x >= 0.0 && x <= 1.0 }
+    }
+}

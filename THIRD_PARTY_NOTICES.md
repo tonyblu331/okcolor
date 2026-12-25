@@ -2,7 +2,7 @@
 
 ## Evenlab
 
-`packages/core-wasm/src/evenlab.rs`, and the WASM built from it, contain code ported from Evenlab 0.1
+`packages/core-wasm/engine/evenlab.blood`, and the WASM built from it, contain code ported from Evenlab 0.1
 (https://meetevenlab.vercel.app), developed by @XorDev.
 
 ```

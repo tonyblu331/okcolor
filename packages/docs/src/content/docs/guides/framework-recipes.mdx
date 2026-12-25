@@ -160,11 +160,11 @@ The generated report starts with `schemaVersion: 1`; check that before reading n
 Use `@tonybonet/okcolor/browser` only for intentional runtime tools such as color pickers, playgrounds, inspectors, or design-system editors. Do not import this in normal app code just to modernize CSS.
 
 ```ts
-import { colorToOklch, initOkColorBrowser, transformCss } from '@tonybonet/okcolor/browser'
+import { loadOkColor } from '@tonybonet/okcolor/browser'
 
-await initOkColorBrowser()
+const { convertColor, transformCss } = await loadOkColor()
 
-const oklch = colorToOklch('#ff5a00')
+const oklch = convertColor('#ff5a00', 'oklch')
 const css = transformCss('.swatch { background: #ff5a00; }')
 ```
 

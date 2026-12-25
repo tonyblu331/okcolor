@@ -1,0 +1,8 @@
+/// The WebAssembly module: exports over the engine and one host import.
+Package {
+    name: "okcolor-wasm"
+    entry: "okcolor.wasm.root"
+    deps: [Dep { name: "okcolor", caps: [] }]
+    caps: []
+    ffi: Ffi { symbols: ["okcolor_*"], common: Link { ld_flags: ["--allow-undefined"] } }
+}

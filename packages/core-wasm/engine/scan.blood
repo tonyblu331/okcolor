@@ -1,0 +1,267 @@
+/// The stylesheet scanner. Transform and audit are the same pass; only
+/// transform writes. Text between replacements is copied in one piece.
+namespace okcolor
+
+/// Colors found, by how they were written.
+@derive(Copy)
+pub struct Counts {
+    pub hex: u32 = 0
+    pub rgb: u32 = 0
+    pub hsl: u32 = 0
+    pub hwb: u32 = 0
+    /// Compiled like legacy colors, but not debt.
+    pub evenlab: u32 = 0
+    pub named: u32 = 0
+    pub gradients: u32 = 0
+}
+
+priv const MAX_DEPTH: u64 = 8
+
+pub struct Scan {
+    pub counts: Counts
+    pub out: std.bytes.Bytes
+    /// How much of the source `out` covers.
+    pub copied: u64
+    pub writes: bool
+    priv ignored: Vec<Range>
+    priv next_ignored: u64
+    /// Keys of recent colors, and where `out` holds their text. Stylesheets
+    /// repeat a small palette, and copying beats converting.
+    priv recent: [u32; 128]
+    priv recent_at: [u64; 128]
+    /// Parentheses without an end, in order. Without this, each open call in a
+    /// broken file would search to its end again.
+    priv unclosed: Vec<u64>
+    priv next_unclosed: u64 = 0
+    priv depth: u64 = 0
+}
+
+/// A literal color in the source.
+@derive(Copy)
+pub struct Match {
+    pub end: u64
+    pub call: Call
+    pub color: Color
+    /// 0x1RRGGBB for opaque hex and named colors, or 0.
+    pub key: u32 = 0
+}
+
+/// Compiles the colors of a stylesheet. Without any, `copied` stays 0 and
+/// `out` empty: the source is already the answer.
+pub fn transform(src: [u8], marker: [u8] = "") -> Scan { scan(src, marker, true) }
+
+pub fn audit(src: [u8], marker: [u8] = "") -> Counts { scan(src, marker, false).counts }
+
+priv fn scan(src: [u8], marker: [u8], writes: bool) -> Scan {
+    let n = src.len()
+    let s = Scan {
+        counts: Counts {},
+        out: std.bytes.Bytes.new(),
+        copied: 0,
+        writes,
+        ignored: ignored_lines(src, marker),
+        next_ignored: 0,
+        recent: [0; 128],
+        recent_at: [0; 128],
+        unclosed: Vec.new(),
+    }
+    let context = okcolor.css.Context.new(false)
+    let i: u64 = 0
+    while i < n {
+        match okcolor.css.class_of(src[i]) {
+            .Plain | .Space => i += 1,
+            .Letter => i = s.word(src, i, n, mut context),
+            .Ident => i = okcolor.css.ident_end(src, i + 1, n),
+            .Mark => {
+                context.mark(src, i)
+                i += 1
+            }
+            .Hash => i = if context.holds_value(src) { s.hex(src, i, n) } else { i + 1 },
+            .Quote => i = okcolor.css.string_end(src, i, n),
+            .Slash => i = if okcolor.css.at_comment(src, i, n) { okcolor.css.comment_end(src, i, n) } else { i + 1 },
+        }
+    }
+    if s.copied > 0 { s.out.push_bytes(src[s.copied..n]) }
+    s
+}
+
+/// Whether a comment protects the text at `at`. Offsets only move forward.
+priv fn Scan.is_ignored(mut s: Scan, at: u64) -> bool {
+    while s.next_ignored < s.ignored.len() && at >= s.ignored[s.next_ignored].to { s.next_ignored += 1 }
+    s.next_ignored < s.ignored.len() && at >= s.ignored[s.next_ignored].from
+}
+
+/// Whether a comment protects anything in the range.
+pub fn Scan.touches_ignored(s: Scan, from: u64, to: u64) -> bool {
+    for i in s.next_ignored..s.ignored.len() {
+        if s.ignored[i].from >= to { return false }
+        if s.ignored[i].to > from { return true }
+    }
+    false
+}
+
+pub fn Scan.flush(mut s: Scan, src: [u8], to: u64) {
+    if s.copied == 0 { s.out.reserve(src.len() + src.len() / 4 + 64) }
+    s.out.push_bytes(src[s.copied..to])
+    s.copied = to
+}
+
+/// 0x1RRGGBB for an opaque 8-bit color.
+priv fn Color.key(c: Color) -> u32 {
+    if c.alpha is .Some(_) { return 0 }
+    let key: u32 = 1
+    for i: u64 in 0..3 { key = (key << 8) | (c.rgb[i] * 255.0 + 0.5).to_u32() }
+    key
+}
+
+/// The hex color at `at`, which holds `#`.
+pub fn hex_at(src: [u8], at: u64, limit: u64) -> Option<Match> {
+    let end = okcolor.css.ident_end(src, at + 1, limit)
+    if end - at > 9 { return .None }
+    let color = parse_hex(src[at + 1..end])?
+    .Some(Match { end, call: .Other, color, key: color.key() })
+}
+
+/// The literal color function called `call` whose parenthesis is at `open`.
+pub fn call_at(src: [u8], call: Call, open: u64, limit: u64) -> Option<Match> {
+    let close = okcolor.css.close_literal(src, open, limit)?
+    let color = parse_call(call, src, open + 1, close)?
+    .Some(Match { end: close + 1, call, color })
+}
+
+/// The `)` of the call whose parenthesis is at `open`.
+priv fn Scan.close(mut s: Scan, src: [u8], open: u64, limit: u64, in_url: bool = false) -> Option<u64> {
+    while s.next_unclosed < s.unclosed.len() && s.unclosed[s.next_unclosed] < open { s.next_unclosed += 1 }
+    if s.next_unclosed < s.unclosed.len() && s.unclosed[s.next_unclosed] == open { return .None }
+    let inner: Vec<u64> = Vec.new()
+    let close = okcolor.css.find_close(src, open, limit, in_url, mut inner)
+    if close is .None {
+        s.unclosed = inner
+        s.next_unclosed = 0
+    }
+    close
+}
+
+priv fn Scan.hex(mut s: Scan, src: [u8], at: u64, limit: u64) -> u64 {
+    let .Some(found) = hex_at(src, at, limit) else { return at + 1 }
+    // `#fff {` is a selector.
+    let next = okcolor.css.skip_space(src, found.end, limit)
+    if (next < limit && src[next] == '{') || s.is_ignored(at) { return at + 1 }
+    s.counts.hex += 1
+    s.replace(src, at, found)
+    found.end
+}
+
+pub fn Scan.count(mut s: Scan, call: Call) {
+    match call {
+        .Rgb | .Profile => s.counts.rgb += 1,
+        .Hsl => s.counts.hsl += 1,
+        .Hwb => s.counts.hwb += 1,
+        _ => s.counts.evenlab += 1,
+    }
+}
+
+priv fn Scan.replace(mut s: Scan, src: [u8], at: u64, found: Match) {
+    if !s.writes { return }
+    s.flush(src, at)
+    s.copied = found.end
+    // `solid#fff` is two tokens; `solidoklch(` would be one.
+    if at > 0 && okcolor.css.is_ident(src[at - 1]) { s.out.push_byte(' ') }
+    s.push_color(found.color, found.key)
+}
+
+/// Writes a color as OKLCH, or copies the text of an equal recent one.
+pub fn Scan.push_color(mut s: Scan, color: Color, key: u32) {
+    if key == 0 {
+        push_oklch(mut s.out, color.oklch(), color.alpha)
+        return
+    }
+    let slot = recent_slot(key)
+    let length = s.out.len()
+    if s.recent[slot] != key {
+        push_oklch(mut s.out, color.oklch(), .None)
+        s.recent[slot] = key
+        s.recent_at[slot] = length
+        return
+    }
+    let from = s.recent_at[slot]
+    let count: u64 = 12
+    while s.out.byte(from + count) != ')' { count += 1 }
+    s.out.resize(length + count + 1, 0)
+    s.out.copy_within(length, from, count + 1)
+}
+
+@overflow(wrap)
+@inline
+priv fn recent_slot(key: u32) -> u64 { ((key * 0x9e3779b9) >> 25).to_u64() }
+
+/// Drops the end of the output, and with it the texts to copy from.
+pub fn Scan.rewind(mut s: Scan, length: u64) {
+    if s.out.len() == length { return }
+    s.out.truncate(length)
+    s.recent = [0; 128]
+}
+
+/// Handles the word at `at` and returns where to go on.
+priv fn Scan.word(mut s: Scan, src: [u8], at: u64, limit: u64, mut context: okcolor.css.Context) -> u64 {
+    let end = okcolor.css.ident_end(src, at + 1, limit)
+    let open = okcolor.css.skip_space(src, end, limit)
+    if open >= limit || src[open] != '(' {
+        if !context.may_hold_value() { return end }
+        let .Some(rgb) = named_color(src[at..end]) else { return end }
+        if context.holds_value(src) && context.takes_names(src) && !s.is_ignored(at) {
+            s.counts.named += 1
+            s.replace(src, at, Match { end, call: .Other, color: rgb8(rgb), key: rgb | 0x1000000 })
+        }
+        return end
+    }
+    let call = call_named(src[at..end])
+    match call {
+        .Other => end,
+        .Url | .Native | .Oklch => {
+            if s.close(src, open, limit, call is .Url) is .Some(close) {
+                close + 1
+            } else {
+                end
+            }
+        }
+        .Gradient => {
+            if open != end || s.is_ignored(at) { return end }
+            let .Some(close) = s.close(src, open, limit) else { return end }
+            // CSS has no gradients inside gradients, and each level takes stack.
+            if s.depth < MAX_DEPTH {
+                s.depth += 1
+                s.gradient(src, open + 1, close)
+                s.depth -= 1
+            }
+            close + 1
+        }
+        _ => {
+            // Relative colors depend on another color.
+            if okcolor.css.word_at(src, okcolor.css.skip_blank(src, open + 1, limit), limit, "from") {
+                if s.close(src, open, limit) is .Some(close) { return close + 1 }
+            }
+            if !context.holds_value(src) || s.is_ignored(at) { return end }
+            let .Some(found) = call_at(src, call, open, limit) else { return end }
+            s.count(call)
+            s.replace(src, at, found)
+            found.end
+        }
+    }
+}
+
+/// Replaces every color between `from` and `to`, the inside of a gradient.
+pub fn Scan.gradient_colors(mut s: Scan, src: [u8], from: u64, to: u64) {
+    let context = okcolor.css.Context.new(true)
+    let i = from
+    while i < to {
+        match okcolor.css.class_of(src[i]) {
+            .Letter => i = s.word(src, i, to, mut context),
+            .Ident => i = okcolor.css.ident_end(src, i + 1, to),
+            .Hash => i = s.hex(src, i, to),
+            .Quote => i = okcolor.css.string_end(src, i, to),
+            .Slash => i = if okcolor.css.at_comment(src, i, to) { okcolor.css.comment_end(src, i, to) } else { i + 1 },
+            _ => i += 1,
+        }
+    }
+}

@@ -1,0 +1,341 @@
+/// Literal CSS colors to `Color`. Anything dynamic is `.None` and stays as written.
+namespace okcolor
+
+/// The functions the scanner treats specially.
+@derive(Copy, Eq)
+pub enum Call {
+    Other
+    Url
+    /// Resolved by the browser. Its arguments stay as they are.
+    Native
+    Rgb
+    Hsl
+    Hwb
+    /// `color()`
+    Profile
+    Evenlab
+    Evenlch
+    /// Read by `convert`; in a stylesheet it is already the output.
+    Oklch
+    Gradient
+}
+
+pub fn Call.is_color(c: Call) -> bool { c is .Rgb | .Hsl | .Hwb | .Profile | .Evenlab | .Evenlch }
+
+@inline
+pub fn same_word(word: [u8], name: [u8]) -> bool { okcolor.css.same_word(word, name) }
+
+priv struct Named {
+    word: str
+    call: Call
+}
+
+priv const CALLS: [Named; 22] = [
+    Named { word: "var", call: .Native },
+    Named { word: "rgb", call: .Rgb },
+    Named { word: "rgba", call: .Rgb },
+    Named { word: "calc", call: .Native },
+    Named { word: "url", call: .Url },
+    Named { word: "hsl", call: .Hsl },
+    Named { word: "hsla", call: .Hsl },
+    Named { word: "linear-gradient", call: .Gradient },
+    Named { word: "radial-gradient", call: .Gradient },
+    Named { word: "conic-gradient", call: .Gradient },
+    Named { word: "repeating-linear-gradient", call: .Gradient },
+    Named { word: "repeating-radial-gradient", call: .Gradient },
+    Named { word: "repeating-conic-gradient", call: .Gradient },
+    Named { word: "oklch", call: .Oklch },
+    Named { word: "oklab", call: .Native },
+    Named { word: "color-mix", call: .Native },
+    Named { word: "light-dark", call: .Native },
+    Named { word: "env", call: .Native },
+    Named { word: "hwb", call: .Hwb },
+    Named { word: "color", call: .Profile },
+    Named { word: "evenlch", call: .Evenlch },
+    Named { word: "evenlab", call: .Evenlab },
+]
+
+pub fn call_named(word: [u8]) -> Call {
+    if word.len() == 3 && (same_word(word, "lab") || same_word(word, "lch")) { return .Native }
+    for i: u64 in 0..22 {
+        if same_word(word, CALLS[i].word) { return CALLS[i].call }
+    }
+    .Other
+}
+
+priv fn hex_digit(b: u8) -> u32 { if b <= '9' { (b - '0').to_u32() } else { ((b | 32) - 'a').to_u32() + 10 } }
+
+pub fn rgb8(rgb: u32, alpha: Option<f64> = .None) -> Color {
+    Color {
+        rgb: [
+            ((rgb >> 16) & 255).to_f64() / 255.0,
+            ((rgb >> 8) & 255).to_f64() / 255.0,
+            (rgb & 255).to_f64() / 255.0,
+        ],
+        alpha,
+    }
+}
+
+/// The digits after `#`.
+pub fn parse_hex(digits: [u8]) -> Option<Color> {
+    let n = digits.len()
+    if n != 3 && n != 4 && n != 6 && n != 8 { return .None }
+    let v: u32 = 0
+    for i in 0..n {
+        if !okcolor.css.is_hex(digits[i]) { return .None }
+        let d = hex_digit(digits[i])
+        v = if n < 6 { (v << 8) | (d * 17) } else { (v << 4) | d }
+    }
+    if n == 4 || n == 8 {
+        .Some(rgb8(v >> 8, .Some((v & 255).to_f64() / 255.0)))
+    } else {
+        .Some(rgb8(v))
+    }
+}
+
+// ── Numbers ────────────────────────────────────────────────────────────
+
+priv const POWERS: [f64; 9] = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0]
+
+/// A finite CSS number. Up to nine characters fit a u32 exactly, and one
+/// division by a power of ten rounds correctly; the rest takes the full path.
+pub fn number(text: [u8]) -> Option<f64> {
+    if text.len() == 0 { return .None }
+    let negative = text[0] == '-'
+    let start: u64 = if negative || text[0] == '+' { 1 } else { 0 }
+    let n = text.len()
+    if n == start { return .None }
+    if n - start > 9 { return long_number(text) }
+    let value: u32 = 0
+    let point = n
+    for i in start..n {
+        let b = text[i]
+        if okcolor.css.is_digit(b) {
+            value = value * 10 + (b - '0').to_u32()
+        } else if b == '.' && point == n && n - start > 1 {
+            point = i
+        } else if b | 32 == 'e' {
+            return long_number(text)
+        } else {
+            return .None
+        }
+    }
+    let x = if point < n { value.to_f64() / POWERS[n - point - 1] } else { value.to_f64() }
+    .Some(if negative { -x } else { x })
+}
+
+/// Numbers with an exponent or many digits. Digits past the nineteenth cannot
+/// change a color and only count toward the scale.
+@cold
+priv fn long_number(text: [u8]) -> Option<f64> {
+    let n = text.len()
+    let i: u64 = if text[0] == '-' || text[0] == '+' { 1 } else { 0 }
+    let value: u64 = 0
+    let scale: i64 = 0
+    let digits: u64 = 0
+    let fraction = false
+    while i < n {
+        let b = text[i]
+        if okcolor.css.is_digit(b) {
+            digits += 1
+            if value < 1_000_000_000_000_000_000 {
+                value = value * 10 + (b - '0').to_u64()
+                if fraction { scale -= 1 }
+            } else if !fraction {
+                scale += 1
+            }
+        } else if b == '.' && !fraction {
+            fraction = true
+        } else {
+            break
+        }
+        i += 1
+    }
+    if digits == 0 { return .None }
+    if i < n {
+        if text[i] | 32 != 'e' { return .None }
+        i += 1
+        let negative = i < n && text[i] == '-'
+        if i < n && (negative || text[i] == '+') { i += 1 }
+        if i == n { return .None }
+        let exponent: i64 = 0
+        while i < n {
+            if !okcolor.css.is_digit(text[i]) { return .None }
+            if exponent < 10_000 { exponent = exponent * 10 + (text[i] - '0').to_i64() }
+            i += 1
+        }
+        scale += if negative { -exponent } else { exponent }
+    }
+    let x = value.to_f64()
+    let down = scale < 0
+    let left = if down { -scale } else { scale }
+    while left > 0 && x != 0.0 && x.is_finite() {
+        // Powers up to 1e22 are exact, so ordinary numbers round once.
+        let step = if left > 22 { 22 } else { left }
+        let power: f64 = 1.0
+        for _i in 0..step { power *= 10.0 }
+        x = if down { x / power } else { x * power }
+        left -= step
+    }
+    if !x.is_finite() { return .None }
+    .Some(if text[0] == '-' { -x } else { x })
+}
+
+/// A number, or a percentage where 100% is `full`.
+priv fn number_or_percent(text: [u8], full: f64) -> Option<f64> {
+    let n = text.len()
+    if n > 0 && text[n - 1] == '%' {
+        let x = number(text[0..n - 1])?
+        .Some(x * full / 100.0)
+    } else {
+        number(text)
+    }
+}
+
+/// A percentage that may miss its sign, as a share of 1.
+priv fn share(text: [u8]) -> Option<f64> {
+    let n = text.len()
+    let x = number(if n > 0 && text[n - 1] == '%' { text[0..n - 1] } else { text })?
+    .Some(unit(x / 100.0))
+}
+
+/// A hue in degrees from 0 to 360.
+priv fn angle(text: [u8]) -> Option<f64> {
+    let n = text.len()
+    while n > 0 && okcolor.css.is_letter(text[n - 1]) { n -= 1 }
+    let x = number(text[0..n])?
+    let name = text[n..]
+    let degrees = if name.len() == 0 || same_word(name, "deg") {
+        x
+    } else if same_word(name, "turn") {
+        x * 360.0
+    } else if same_word(name, "grad") {
+        x * 0.9
+    } else if same_word(name, "rad") {
+        x * (180.0 / PI)
+    } else {
+        return .None
+    }
+    if degrees >= 0.0 && degrees < 360.0 { return .Some(degrees) }
+    if degrees.is_finite() { .Some(std.f64.rem_euclid(degrees, 360.0)) } else { .None }
+}
+
+// ── Functions ──────────────────────────────────────────────────────────
+
+/// Where each argument of a color function is.
+priv struct Args {
+    from: [u64; 5]
+    to: [u64; 5]
+    count: u64
+}
+
+/// Splits `1 2 3 / a` or `1, 2, 3, a`. Comments count as spaces.
+priv fn split_args(src: [u8], from: u64, limit: u64, channels: u64, commas_allowed: bool) -> Option<Args> {
+    let args = Args { from: [0; 5], to: [0; 5], count: 0 }
+    let commas: u64 = 0
+    let slash = false
+    let i = from
+    loop {
+        i = okcolor.css.skip_blank(src, i, limit)
+        if i >= limit { break }
+        let b = src[i]
+        if b == ',' {
+            commas += 1
+            if !commas_allowed || slash || commas != args.count { return .None }
+            i += 1
+            continue
+        }
+        if b == '/' {
+            if commas != 0 || slash || args.count != channels { return .None }
+            slash = true
+            i += 1
+            continue
+        }
+        if args.count == 5 || (commas != 0 && commas != args.count) { return .None }
+        args.from[args.count] = i
+        while i < limit && src[i] != ',' && src[i] != '/' && !okcolor.css.is_space(src[i]) { i += 1 }
+        args.to[args.count] = i
+        args.count += 1
+    }
+    let complete = if commas != 0 {
+        commas + 1 == args.count && (args.count == channels || args.count == channels + 1)
+    } else {
+        args.count == (if slash { channels + 1 } else { channels })
+    }
+    if complete { .Some(args) } else { .None }
+}
+
+/// Arguments of `call` in `src[from..to]`, the text between its parentheses.
+pub fn parse_call(call: Call, src: [u8], from: u64, to: u64) -> Option<Color> {
+    let even = call is .Evenlab | .Evenlch
+    let first: u64 = if call is .Profile { 1 } else { 0 }
+    let args = split_args(src, from, to, first + 3, even || call is .Rgb | .Hsl)?
+    let a = src[args.from[first]..args.to[first]]
+    let b = src[args.from[first + 1]..args.to[first + 1]]
+    let c = src[args.from[first + 2]..args.to[first + 2]]
+    let alpha: Option<f64> = .None
+    if args.count == first + 4 {
+        let text = src[args.from[first + 3]..args.to[first + 3]]
+        // Browsers read `none` as 0, but never see an evenlab() or evenlch().
+        let value = if even { number_or_none(text, 1.0)? } else { number_or_percent(text, 1.0)? }
+        alpha = .Some(unit(value))
+    }
+    let rgb: [f64; 3] = match call {
+        .Rgb => [rgb_channel(a)?, rgb_channel(b)?, rgb_channel(c)?],
+        .Hsl => hsl_to_rgb(angle(a)?, share(b)?, share(c)?),
+        .Hwb => hwb_to_rgb(angle(a)?, share(b)?, share(c)?),
+        .Profile => {
+            if !same_word(src[args.from[0]..args.to[0]], "srgb") { return .None }
+            let rgb: [f64; 3] = [number_or_percent(a, 1.0)?, number_or_percent(b, 1.0)?, number_or_percent(c, 1.0)?]
+            // Extended-range sRGB stays in CSS instead of being clipped.
+            for i: u64 in 0..3 {
+                if !(rgb[i] >= 0.0 && rgb[i] <= 1.0) { return .None }
+            }
+            rgb
+        }
+        .Oklch => {
+            let l = unit(number_or_percent(a, 1.0)?)
+            oklch_to_rgb([l, std.f64.max(number_or_percent(b, 0.4)?, 0.0), angle(c)?])
+        }
+        .Evenlab | .Evenlch => {
+            // Colors outside sRGB are fitted: browsers cannot show the source.
+            let l = unit(number_or_none(a, 1.0)?)
+            let x = bounded(number_or_none(b, 0.4)?)
+            let lab: [f64; 3] = if call is .Evenlab {
+                [l, x, bounded(number_or_none(c, 0.4)?)]
+            } else {
+                let h = if same_word(c, "none") { 0.0 } else { angle(c)? }
+                okcolor.evenlab.from_lch([l, std.f64.max(x, 0.0), h])
+            }
+            okcolor.evenlab.to_rgb(lab)
+        }
+        _ => return .None,
+    }
+    .Some(Color { rgb, alpha })
+}
+
+priv fn rgb_channel(text: [u8]) -> Option<f64> {
+    let n = text.len()
+    let x = number(if n > 0 && text[n - 1] == '%' { text[0..n - 1] } else { text })?
+    .Some(unit(x / (if text[n - 1] == '%' { 100.0 } else { 255.0 })))
+}
+
+priv fn number_or_none(text: [u8], full: f64) -> Option<f64> {
+    if same_word(text, "none") { .Some(0.0) } else { number_or_percent(text, full) }
+}
+
+/// Keeps squares of huge coordinates finite.
+priv fn bounded(x: f64) -> f64 { std.f64.clamp(x, -1.0e100, 1.0e100) }
+
+/// One color on its own, as a command line or a token file has it.
+pub fn parse_color(text: [u8]) -> Option<Color> {
+    let from = okcolor.css.skip_space(text, 0, text.len())
+    let to = text.len()
+    while to > from && okcolor.css.is_space(text[to - 1]) { to -= 1 }
+    if from == to { return .None }
+    if text[from] == '#' { return parse_hex(text[from + 1..to]) }
+    let end = okcolor.css.ident_end(text, from, to)
+    if end == to { return .Some(rgb8(named_color(text[from..to])?)) }
+    if text[end] != '(' || text[to - 1] != ')' { return .None }
+    parse_call(call_named(text[from..end]), text, end + 1, to - 1)
+}

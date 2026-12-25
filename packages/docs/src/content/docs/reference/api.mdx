@@ -22,10 +22,10 @@ okcolor exposes three entry points:
 import { okColor, type OkColorOptions } from '@tonybonet/okcolor'
 
 // Advanced build tooling
-import { transformCss, auditCss, compileTokens, expandChroma, describeColor, type ScanResult } from '@tonybonet/okcolor/core'
+import { transformCss, auditCss, compileTokens, expandChroma, describeColor, type CssAudit } from '@tonybonet/okcolor/core'
 
 // Advanced runtime color tools only
-import { initOkColorBrowser, colorToOklch } from '@tonybonet/okcolor/browser'
+import { loadOkColor } from '@tonybonet/okcolor/browser'
 ```
 
 ---
@@ -35,26 +35,31 @@ import { initOkColorBrowser, colorToOklch } from '@tonybonet/okcolor/browser'
 `@tonybonet/okcolor/browser` is the optional runtime seam for playgrounds, inspectors, color pickers, and design-system tools. It is not the default frontend app path. Normal apps should use the Vite plugin so okcolor runs during build and ships no runtime code.
 
 ```ts
-import { colorToOklch, initOkColorBrowser, transformCss } from '@tonybonet/okcolor/browser'
+import { loadOkColor } from '@tonybonet/okcolor/browser'
 
-await initOkColorBrowser()
+const { convertColor, transformCss } = await loadOkColor()
 
-console.log(colorToOklch('#ff5a00'))
+console.log(convertColor('#ff5a00', 'oklch'))
 console.log(transformCss('.btn { color: #ff5a00; }'))
 ```
 
-The adapter exposes `OKCOLOR_WASM_URL` for preloading/custom asset handling and throws a clear error if a WASM API is called before `initOkColorBrowser()`.
+`loadOkColor()` resolves to the engine, so nothing can be called before it is ready. It loads `OKCOLOR_WASM_URL` unless you pass another URL.
 
 The browser adapter is a separate package export. The root Vite/plugin entry and `@tonybonet/okcolor/core` do not import it, so normal build-time usage stays tree-shakeable.
 
 ---
 
-## `transformCss(input)`
+## `transformCss(input, options?)`
 
-Transforms a CSS string, converting all legacy colors to OKLCH. The Rust/WASM engine processes the entire string in a single pass.
+Transforms a CSS string, converting all legacy colors to OKLCH. The WASM engine reads the string in a single pass and returns the same string when there is nothing to convert.
 
 ```ts
-function transformCss(input: string): string
+function transformCss(input: string, options?: CssOptions): string
+
+interface CssOptions {
+  /** Text that, inside a comment, protects its line. Default: 'oklch-ignore' in any letter case. */
+  ignoreComment?: string
+}
 ```
 
 ### Parameters
@@ -118,12 +123,12 @@ It preserves selector syntax, `@supports selector(...)` arguments, strings, URLs
 
 ---
 
-## `auditCss(input)`
+## `auditCss(input, options?)`
 
 Scans a CSS string and reports legacy color statistics without transforming.
 
 ```ts
-function auditCss(input: string): ScanResult
+function auditCss(input: string, options?: CssOptions): CssAudit
 ```
 
 ### Parameters
@@ -152,17 +157,15 @@ function auditCss(input: string): ScanResult
 ### Returns
 
 ```ts
-interface ScanResult {
-  css: string // Original CSS (unchanged)
-  legacy_count: number // Total legacy colors found
-  hex_count: number // #RGB, #RRGGBB, #RGBA, #RRGGBBAA
-  rgb_count: number // rgb(), rgba()
-  hsl_count: number // hsl(), hsla()
-  hwb_count: number // hwb()
-  evenlab_count: number // evenlab() and evenlch(), not part of legacy_count
-  named_count: number // red, blue, etc.
-  gradient_count: number // linear/radial/conic-gradient
-  unique_count: number // Unique colors (by cache key)
+interface CssAudit {
+  legacyCount: number // Total legacy colors found
+  hexCount: number // #RGB, #RRGGBB, #RGBA, #RRGGBBAA
+  rgbCount: number // rgb(), rgba()
+  hslCount: number // hsl(), hsla()
+  hwbCount: number // hwb()
+  evenlabCount: number // evenlab() and evenlch(), not part of legacyCount
+  namedCount: number // red, blue, etc.
+  gradientCount: number // linear/radial/conic-gradient
 }
 ```
 
@@ -177,12 +180,30 @@ const stats = auditCss(`
   .hero { background: linear-gradient(red, blue); }
 `)
 
-console.log(stats.legacy_count) // 4
-console.log(stats.hex_count) // 1
-console.log(stats.hsl_count) // 1
-console.log(stats.named_count) // 2
-console.log(stats.gradient_count) // 1
+console.log(stats.legacyCount) // 4
+console.log(stats.hexCount) // 1
+console.log(stats.hslCount) // 1
+console.log(stats.namedCount) // 2
+console.log(stats.gradientCount) // 1
 ```
+
+---
+
+## `convertColor(color, to?)`
+
+Converts one CSS color. Returns `undefined` when the text is not a color it can read.
+
+```ts
+type ColorSpace = 'evenlch' | 'evenlab' | 'oklch' | 'hex' | 'rgb' | 'hsl' | 'hwb'
+
+function convertColor(color: string, to?: ColorSpace): string | undefined
+
+convertColor('#ff5a00') // 'evenlch(0.60406 0.38736 42.28)'
+convertColor('#ff5a00', 'oklch') // 'oklch(68.14% 0.21359 40.06)'
+convertColor('not a color') // undefined
+```
+
+`to` defaults to `'evenlch'`. Any other space throws a `TypeError`.
 
 ---
 
@@ -369,7 +390,7 @@ function okColor(options?: Partial<OkColorOptions>): Plugin
         <code>targets</code>
       </td>
       <td>
-        <code>Record&lt;string, OkColorTargetConfig&gt;</code>
+        <code>Record&lt;string, TargetOptions&gt;</code>
       </td>
       <td>—</td>
       <td>Fallback and P3 target strategies for token compiler mode</td>

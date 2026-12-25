@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { okColor } from '../src/vite.js'
-import { auditCss, colorToOklch, convertColor, transformCss } from '../src/wasm.js'
+import { auditCss, convertColor, transformCss } from '../src/wasm.js'
 
 // [L, a, b] and [L, C, h] from evenlab.js 0.1 (https://meetevenlab.vercel.app).
 const REFERENCE: Array<[string, number[], number[]]> = [
@@ -39,7 +39,7 @@ describe('evenlab and evenlch', () => {
   it('compiles authored colors to native CSS', () => {
     const out = transformCss('a { color: evenlch(.62 .15 250); --b: EVENLAB(50% -25% .1 / 40%); }')
     expect(out).toBe(
-      `a { color: ${colorToOklch('evenlch(.62 .15 250)')}; --b: ${colorToOklch('evenlab(.5 -.1 .1 / .4)')}; }`,
+      `a { color: ${convertColor('evenlch(.62 .15 250)', 'oklch')}; --b: ${convertColor('evenlab(.5 -.1 .1 / .4)', 'oklch')}; }`,
     )
     expect(out).not.toMatch(/evenl/i)
     expect(convertColor('evenlch(.5 none none)', 'hex')).toBe(convertColor('evenlab(.5 0 0)', 'hex'))
@@ -54,8 +54,8 @@ describe('evenlab and evenlch', () => {
 
   it('counts authored colors apart from legacy colors', () => {
     const stats = auditCss('color: evenlch(.5 .1 20); background: red;')
-    expect(stats.evenlab_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.evenlabCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('leaves dynamic values, other names and selectors alone', () => {
@@ -112,7 +112,7 @@ describe('evenlab gradients', () => {
   })
 
   it('pins a stop without a position to where CSS would have put it', () => {
-    expect(gradient('linear-gradient(red, lime, blue)')).toContain(`${colorToOklch('lime')} 50%`)
+    expect(gradient('linear-gradient(red, lime, blue)')).toContain(`${convertColor('lime', 'oklch')} 50%`)
     expect(gradient('linear-gradient(red, currentColor, blue)')).toContain('currentColor 50%')
   })
 
@@ -136,8 +136,8 @@ describe('evenlab gradients', () => {
   ])('only names the interpolation space for %s', (css) => {
     const plain = css
       .replace('gradient(', 'gradient(in oklab, ')
-      .replace('red', colorToOklch('red')!)
-      .replace('blue', colorToOklch('blue')!)
+      .replace('red', convertColor('red', 'oklch')!)
+      .replace('blue', convertColor('blue', 'oklch')!)
     expect(gradient(css)).toBe(plain)
   })
 })

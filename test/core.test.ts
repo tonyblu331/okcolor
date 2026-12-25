@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { transformCss, auditCss, convertColor, colorToOklch } from '../src/wasm.js'
+import { transformCss, auditCss, convertColor } from '../src/wasm.js'
 
 describe('JS engine core', () => {
   it('transforms hex red to oklch', () => {
@@ -31,19 +31,19 @@ describe('JS engine core', () => {
 
   it('does not audit ignored legacy colors', () => {
     const stats = auditCss('color: #ff0000; /* oklch-ignore */')
-    expect(stats.legacy_count).toBe(0)
-    expect(stats.hex_count).toBe(0)
+    expect(stats.legacyCount).toBe(0)
+    expect(stats.hexCount).toBe(0)
   })
 
   it('preserves custom ignore comments verbatim', () => {
-    const out = transformCss('color: #ff0000; /* keep-legacy */', 'keep-legacy')
+    const out = transformCss('color: #ff0000; /* keep-legacy */', { ignoreComment: 'keep-legacy' })
     expect(out).toBe('color: #ff0000; /* keep-legacy */')
   })
 
   it('does not rewrite unrelated oklch-ignore text when custom ignore is configured', () => {
     const out = transformCss(
       '.a { color: #ff0000; /* keep-legacy */ }\n.b::before { color: #00ff00; content: "OKLCH-IGNORE"; }',
-      'keep-legacy',
+      { ignoreComment: 'keep-legacy' },
     )
     expect(out).toContain('/* keep-legacy */')
     expect(out).toContain('#ff0000')
@@ -55,7 +55,7 @@ describe('JS engine core', () => {
   it('supports custom ignore comments that contain oklch-ignore', () => {
     const out = transformCss(
       '.a { color: #ff0000; /* my-oklch-ignore */ }\n.b { color: #00ff00; }',
-      'my-oklch-ignore',
+      { ignoreComment: 'my-oklch-ignore' },
     )
     expect(out).toContain('#ff0000')
     expect(out).toContain('/* my-oklch-ignore */')
@@ -85,7 +85,7 @@ describe('JS engine core', () => {
     expect(out).toBe(css)
 
     const stats = auditCss(css)
-    expect(stats.legacy_count).toBe(0)
+    expect(stats.legacyCount).toBe(0)
   })
 
   it('passes through relative color syntax without rewriting source colors', () => {
@@ -94,7 +94,7 @@ describe('JS engine core', () => {
     expect(out).toBe(css)
 
     const stats = auditCss(css)
-    expect(stats.legacy_count).toBe(0)
+    expect(stats.legacyCount).toBe(0)
   })
 
   it('does not transform hex inside strings', () => {
@@ -116,8 +116,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('oklch(' + 'xyz')
 
     const stats = auditCss(css)
-    expect(stats.hex_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.hexCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not treat oklch-ignore inside strings as an ignore pragma', () => {
@@ -127,8 +127,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('#ff0000')
 
     const stats = auditCss(css)
-    expect(stats.hex_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.hexCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('preserves non-ascii text while transforming colors', () => {
@@ -146,8 +146,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: red')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not transform named colors inside identifiers with underscores', () => {
@@ -157,8 +157,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: red')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not transform selector colors inside functional selectors', () => {
@@ -168,9 +168,9 @@ describe('JS engine core', () => {
     expect(out).not.toContain('{ color: red')
 
     const stats = auditCss(css)
-    expect(stats.hex_count).toBe(0)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.hexCount).toBe(0)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not scan functional pseudo-class type selectors as raw declarations', () => {
@@ -180,8 +180,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('{ color: red')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not repeatedly classify top-level functional selector groups as raw declarations', () => {
@@ -193,9 +193,9 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: red')
 
     const stats = auditCss(css)
-    expect(stats.hex_count).toBe(0)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.hexCount).toBe(0)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not treat pseudo-class selectors as declarations', () => {
@@ -205,8 +205,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('{ color: blue')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not treat pseudo-class selectors inside grouping at-rules as declarations', () => {
@@ -216,8 +216,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('{ color: blue')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('supports vendor-prefixed declaration properties', () => {
@@ -226,8 +226,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('red')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('supports custom property declarations with underscore and non-ascii names', () => {
@@ -238,9 +238,9 @@ describe('JS engine core', () => {
     expect(out).toContain('color: var(--_brand)')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.hex_count).toBe(1)
-    expect(stats.legacy_count).toBe(2)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.hexCount).toBe(1)
+    expect(stats.legacyCount).toBe(2)
   })
 
   it('supports custom property declarations with escaped names', () => {
@@ -250,8 +250,8 @@ describe('JS engine core', () => {
     expect(out).toContain('color: var(--\\31 brand)')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('supports declaration-like at-rule conditions', () => {
@@ -263,9 +263,9 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: green')
 
     const stats = auditCss(css)
-    expect(stats.hex_count).toBe(1)
-    expect(stats.named_count).toBe(3)
-    expect(stats.legacy_count).toBe(4)
+    expect(stats.hexCount).toBe(1)
+    expect(stats.namedCount).toBe(3)
+    expect(stats.legacyCount).toBe(4)
   })
 
   it('keeps at-rule declaration context through nested value functions', () => {
@@ -276,8 +276,8 @@ describe('JS engine core', () => {
     expect(out).toContain('url(x.png)')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(2)
-    expect(stats.legacy_count).toBe(2)
+    expect(stats.namedCount).toBe(2)
+    expect(stats.legacyCount).toBe(2)
   })
 
   it('does not leak at-rule condition value context into selector conditions', () => {
@@ -288,8 +288,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: green')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(2)
-    expect(stats.legacy_count).toBe(2)
+    expect(stats.namedCount).toBe(2)
+    expect(stats.legacyCount).toBe(2)
   })
 
   it('does not scan @supports selector() arguments as declaration values', () => {
@@ -299,8 +299,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: green')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not scan nested @supports selector() functions as declaration values', () => {
@@ -310,9 +310,9 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: green')
 
     const stats = auditCss(css)
-    expect(stats.hex_count).toBe(0)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.hexCount).toBe(0)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('keeps generated @supports selector() pseudo-class lists out of value scanning', () => {
@@ -326,9 +326,9 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: green')
 
     const stats = auditCss(css)
-    expect(stats.hex_count).toBe(0)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.hexCount).toBe(0)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not rewrite identifier-only named property values as colors', () => {
@@ -341,8 +341,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: red')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not rewrite additional custom-ident property values as colors', () => {
@@ -356,8 +356,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: red')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('supports logical border and text-stroke shorthands with named colors', () => {
@@ -369,8 +369,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('filled blue')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(4)
-    expect(stats.legacy_count).toBe(4)
+    expect(stats.namedCount).toBe(4)
+    expect(stats.legacyCount).toBe(4)
   })
 
   it('supports nested grouping at-rules inside declaration blocks', () => {
@@ -380,9 +380,9 @@ describe('JS engine core', () => {
     expect(out).not.toContain('#fff')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.hex_count).toBe(1)
-    expect(stats.legacy_count).toBe(2)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.hexCount).toBe(1)
+    expect(stats.legacyCount).toBe(2)
   })
 
   it('supports declaration-list at-rules with descriptor colors', () => {
@@ -391,8 +391,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain(' red')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('supports @property color registrations without rewriting non-color initial values', () => {
@@ -404,8 +404,8 @@ describe('JS engine core', () => {
     expect(out).toContain('initial-value: blue')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('supports page margin at-rules nested under @page', () => {
@@ -414,8 +414,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: red')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not transform selectors in nested rule preludes inside declaration blocks', () => {
@@ -425,9 +425,9 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: red')
 
     const stats = auditCss(css)
-    expect(stats.hex_count).toBe(0)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.hexCount).toBe(0)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('keeps value context across comments containing punctuation', () => {
@@ -437,9 +437,9 @@ describe('JS engine core', () => {
     expect(out).not.toContain('#fff')
 
     const stats = auditCss(css)
-    expect(stats.named_count).toBe(1)
-    expect(stats.hex_count).toBe(1)
-    expect(stats.legacy_count).toBe(2)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.hexCount).toBe(1)
+    expect(stats.legacyCount).toBe(2)
   })
 
   it('does not treat oklch-ignore inside urls as an ignore pragma', () => {
@@ -449,15 +449,15 @@ describe('JS engine core', () => {
     expect(out).not.toContain('#ff0000')
 
     const stats = auditCss(css)
-    expect(stats.hex_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.hexCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('audits css correctly', () => {
     const stats = auditCss('color: #ff0000; background: rgb(0, 255, 0);')
-    expect(stats.legacy_count).toBe(2)
-    expect(stats.hex_count).toBe(1)
-    expect(stats.rgb_count).toBe(1)
+    expect(stats.legacyCount).toBe(2)
+    expect(stats.hexCount).toBe(1)
+    expect(stats.rgbCount).toBe(1)
   })
 
   it('transforms gradient colors and injects in oklab', () => {
@@ -481,7 +481,7 @@ describe('JS engine core', () => {
     const out = transformCss(css)
     expect(out).toContain(`gradient(in oklab ${geometry}, oklch(`)
     expect(transformCss(out)).toBe(out)
-    expect(auditCss(css).gradient_count).toBe(1)
+    expect(auditCss(css).gradientCount).toBe(1)
   })
 
   it('preserves ambiguous gradient substitutions and untouched modern layers', () => {
@@ -489,7 +489,7 @@ describe('JS engine core', () => {
     const css = `background: ${modern}, linear-gradient(var(--first), blue);`
     const out = transformCss(css)
     expect(out).toContain(`${modern}, linear-gradient(var(--first), oklch(`)
-    expect(auditCss(css).gradient_count).toBe(1)
+    expect(auditCss(css).gradientCount).toBe(1)
   })
 
   it('transforms uppercase CSS color functions and gradients', () => {
@@ -500,9 +500,9 @@ describe('JS engine core', () => {
     expect(out).not.toContain('RED')
 
     const stats = auditCss('color: RGB(255, 0, 0); background: LINEAR-GRADIENT(RED, BLUE);')
-    expect(stats.rgb_count).toBe(1)
-    expect(stats.named_count).toBe(2)
-    expect(stats.gradient_count).toBe(1)
+    expect(stats.rgbCount).toBe(1)
+    expect(stats.namedCount).toBe(2)
+    expect(stats.gradientCount).toBe(1)
   })
 
   it('ignores an entire line when the oklch-ignore marker is inside the leading comment', () => {
@@ -515,9 +515,9 @@ describe('JS engine core', () => {
 
   it('audits gradients with the same skip rules used by transform', () => {
     const stats = auditCss('background: linear-gradient(var(--red), "blue", /* red */ blue);')
-    expect(stats.gradient_count).toBe(1)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.gradientCount).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('respects oklch-ignore lines inside multiline gradients', () => {
@@ -531,8 +531,8 @@ describe('JS engine core', () => {
     expect(out).not.toContain('#00ff00')
 
     const stats = auditCss(css)
-    expect(stats.hex_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.hexCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('does not inject interpolation for gradients whose only legacy colors are ignored', () => {
@@ -543,9 +543,9 @@ describe('JS engine core', () => {
     expect(out).toBe(css)
 
     const stats = auditCss(css)
-    expect(stats.gradient_count).toBe(0)
-    expect(stats.hex_count).toBe(0)
-    expect(stats.legacy_count).toBe(0)
+    expect(stats.gradientCount).toBe(0)
+    expect(stats.hexCount).toBe(0)
+    expect(stats.legacyCount).toBe(0)
   })
 
   it('skips line comments inside multiline gradients for transform and audit', () => {
@@ -559,9 +559,9 @@ describe('JS engine core', () => {
     expect(out).not.toContain('\n  blue\n')
 
     const stats = auditCss(css)
-    expect(stats.gradient_count).toBe(1)
-    expect(stats.named_count).toBe(1)
-    expect(stats.legacy_count).toBe(1)
+    expect(stats.gradientCount).toBe(1)
+    expect(stats.namedCount).toBe(1)
+    expect(stats.legacyCount).toBe(1)
   })
 
   it('ignores parentheses inside gradient line comments when finding the gradient close', () => {
@@ -577,9 +577,9 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color: red')
 
     const stats = auditCss(css)
-    expect(stats.gradient_count).toBe(1)
-    expect(stats.named_count).toBe(2)
-    expect(stats.legacy_count).toBe(2)
+    expect(stats.gradientCount).toBe(1)
+    expect(stats.namedCount).toBe(2)
+    expect(stats.legacyCount).toBe(2)
   })
 
   it('preserves existing gradient interpolation hint', () => {
@@ -666,16 +666,16 @@ describe('JS engine core', () => {
     expect(out).not.toContain('color(srgb')
   })
 
-  it('colorToOklch converts hex', () => {
-    expect(colorToOklch('#ff0000')).toBe('oklch(62.8% 0.25768 29.23)')
+  it('convertColor converts hex', () => {
+    expect(convertColor('#ff0000', 'oklch')).toBe('oklch(62.8% 0.25768 29.23)')
   })
 
-  it('colorToOklch converts named', () => {
-    expect(colorToOklch('red')).toBe('oklch(62.8% 0.25768 29.23)')
+  it('convertColor converts named', () => {
+    expect(convertColor('red', 'oklch')).toBe('oklch(62.8% 0.25768 29.23)')
   })
 
-  it('colorToOklch returns undefined for unknown', () => {
-    expect(colorToOklch('not-a-color')).toBeUndefined()
+  it('convertColor returns undefined for unknown', () => {
+    expect(convertColor('not-a-color', 'oklch')).toBeUndefined()
   })
 
   it('convertColor converts hex to hsl', () => {

@@ -1,0 +1,5 @@
+/// The okcolor engine: color math, CSS color parsing and the stylesheet scanner.
+Package {
+    name: "okcolor"
+    caps: []
+}

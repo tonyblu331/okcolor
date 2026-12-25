@@ -1,4 +1,4 @@
-import { oklchRelativeLuminance, srgbRelativeLuminance } from '../wasm.js'
+import { oklchLuminance, srgbLuminance } from '../wasm.js'
 import { isRecord, round } from './color.js'
 import type { ApcaContrastResult, Gamut, Oklch, Wcag2Level, WcagContrastResult } from './types.js'
 
@@ -120,9 +120,8 @@ export function wcagContrastRatio(a: number, b: number): number {
 }
 
 function relativeLuminance(color: CompiledContrastColor): number {
-  if ('hex' in color) return srgbRelativeLuminance(Number.parseInt(color.hex.slice(1, 7), 16))
-  const { l, c, h } = color.oklch
-  return oklchRelativeLuminance(l, c, h)
+  if ('hex' in color) return srgbLuminance(Number.parseInt(color.hex.slice(1, 7), 16))
+  return oklchLuminance(color.oklch)
 }
 
 function normalizeRequirement(value: unknown): Wcag2Requirement {

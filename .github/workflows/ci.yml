@@ -11,73 +11,56 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  engine:
+    name: Engine (Blood)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: npm run test:engine
+      - run: npm run build:wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine
+          path: packages/core-wasm/build/okcolor.wasm
+          if-no-files-found: error
+
+  # The engine is one WASM file for every platform, so only Linux builds it.
   test:
-    name: Test (TS + Rust)
+    name: Test
+    needs: engine
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
-      - run: npm ci
-      - run: npx tsc --noEmit
-      - run: npm run build
+          name: engine
+          path: packages/core-wasm/build
+      - run: npm run build -- --skip-wasm
       - run: npm run test
-      - run: cargo test --manifest-path packages/core-wasm/Cargo.toml
+      - run: node dist/cli.js check test/fixtures --max-legacy-colors=20
 
   lint:
     name: Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - run: npm ci
-      - run: cargo clippy --manifest-path packages/core-wasm/Cargo.toml -- -D warnings
+      - uses: ./.github/actions/setup
+      - run: npm run lint
 
   bench:
     name: Benchmarks
+    needs: engine
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
-      - run: npm ci
-      - run: npm run build
+          name: engine
+          path: packages/core-wasm/build
       - run: npm run bench:ci
-
-  color-check:
-    name: Color Debt Gate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
-      - run: npm ci
-      - run: npm run build
-      - run: node dist/cli.js check test/fixtures --max-legacy-colors=20

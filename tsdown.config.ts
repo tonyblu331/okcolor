@@ -12,6 +12,6 @@ export default defineConfig({
   clean: true,
   outExtensions: () => ({ js: '.js', dts: '.d.ts' }),
   deps: {
-    neverBundle: ['vite', 'node:fs', 'node:fs/promises', 'node:path', 'node:url', './okcolor_core.js'],
+    neverBundle: ['vite', 'node:fs', 'node:fs/promises', 'node:path', 'node:url'],
   },
 })

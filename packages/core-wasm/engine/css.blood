@@ -1,0 +1,196 @@
+/// CSS token helpers. All of them work on byte offsets into the stylesheet.
+namespace okcolor.css
+
+/// What the scanner does with a byte.
+@derive(Copy, Eq)
+pub enum Class {
+    Plain
+    /// Whitespace.
+    Space
+    /// An ASCII letter: starts a word that may be a color.
+    Letter
+    /// Any other identifier byte.
+    Ident
+    Quote
+    Slash
+    Hash
+    /// `{ } ; : ( )`
+    Mark
+}
+
+@inline
+pub fn is_letter(b: u8) -> bool {
+    let c = b | 32
+    c >= 'a' && c <= 'z'
+}
+
+@inline
+pub fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+@inline
+pub fn is_hex(b: u8) -> bool {
+    let c = b | 32
+    is_digit(b) || (c >= 'a' && c <= 'f')
+}
+
+priv fn build_classes() -> [Class; 256] {
+    let table: [Class; 256] = [Class.Plain; 256]
+    for i: u64 in 0..256 {
+        let b = i.to_u8()
+        table[i] = if is_letter(b) {
+            .Letter
+        } else if is_digit(b) || b == '-' || b == '_' || b >= 0x80 {
+            .Ident
+        } else if b == '"' || b == '\'' {
+            .Quote
+        } else if b == '/' {
+            .Slash
+        } else if b == '#' {
+            .Hash
+        } else if b == '{' || b == '}' || b == ';' || b == ':' || b == '(' || b == ')' {
+            .Mark
+        } else if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 12 {
+            .Space
+        } else {
+            .Plain
+        }
+    }
+    table
+}
+
+pub const CLASS: [Class; 256] = build_classes()
+
+@inline
+pub fn class_of(b: u8) -> Class { CLASS[b.to_u64()] }
+
+@inline
+pub fn is_ident(b: u8) -> bool { class_of(b) is .Letter | .Ident }
+
+@inline
+pub fn is_space(b: u8) -> bool { class_of(b) is .Space }
+
+/// Whether `word` is `name` in any letter case. `name` is lowercase.
+@inline(never)
+pub fn same_word(word: [u8], name: [u8]) -> bool {
+    if word.len() != name.len() { return false }
+    for i in 0..word.len() {
+        let b = word[i]
+        if b != name[i] && !(b >= 'A' && b <= 'Z' && b | 32 == name[i]) { return false }
+    }
+    true
+}
+
+@inline
+pub fn ident_end(src: [u8], at: u64, limit: u64) -> u64 {
+    let i = at
+    while i < limit && is_ident(src[i]) { i += 1 }
+    i
+}
+
+@inline
+pub fn skip_space(src: [u8], at: u64, limit: u64) -> u64 {
+    let i = at
+    while i < limit && is_space(src[i]) { i += 1 }
+    i
+}
+
+/// Whether a comment starts at `at`, which holds a slash.
+@inline
+pub fn at_comment(src: [u8], at: u64, limit: u64) -> bool {
+    at + 1 < limit && (src[at + 1] == '*' || src[at + 1] == '/')
+}
+
+/// The end of the `/* */` or `//` comment at `at`.
+pub fn comment_end(src: [u8], at: u64, limit: u64) -> u64 {
+    let i = at + 2
+    if src[at + 1] == '/' {
+        while i < limit && src[i] != '\n' { i += 1 }
+        return i
+    }
+    while i + 1 < limit {
+        if src[i] == '*' && src[i + 1] == '/' { return i + 2 }
+        i += 1
+    }
+    limit
+}
+
+/// The end of the string that opens at `at`.
+pub fn string_end(src: [u8], at: u64, limit: u64) -> u64 {
+    let quote = src[at]
+    let i = at + 1
+    while i < limit {
+        if src[i] == quote { return i + 1 }
+        i += if src[i] == '\\' { 2 } else { 1 }
+    }
+    limit
+}
+
+pub fn skip_blank(src: [u8], at: u64, limit: u64) -> u64 {
+    let i = at
+    loop {
+        i = skip_space(src, i, limit)
+        if i >= limit || src[i] != '/' || !at_comment(src, i, limit) { return i }
+        i = comment_end(src, i, limit)
+    }
+}
+
+/// The `)` that closes the `(` at `open`. A `//` inside `url()` is no comment.
+pub fn close_paren(src: [u8], open: u64, limit: u64, in_url: bool = false) -> Option<u64> {
+    let inner: Vec<u64> = Vec.new()
+    find_close(src, open, limit, in_url, mut inner)
+}
+
+/// `close_paren`, which leaves the parentheses that stay open in `inner`.
+pub fn find_close(src: [u8], open: u64, limit: u64, in_url: bool, mut inner: Vec<u64>) -> Option<u64> {
+    let i = open + 1
+    while i < limit {
+        match class_of(src[i]) {
+            .Mark => {
+                if src[i] == '(' { inner.push(i) }
+                if src[i] == ')' {
+                    if inner.len() == 0 { return .Some(i) }
+                    inner.truncate(inner.len() - 1)
+                }
+                i += 1
+            }
+            .Quote => i = string_end(src, i, limit),
+            .Slash => {
+                let skip = at_comment(src, i, limit) && !(in_url && src[i + 1] == '/')
+                i = if skip { comment_end(src, i, limit) } else { i + 1 }
+            }
+            .Letter => {
+                let end = ident_end(src, i + 1, limit)
+                if !in_url && same_word(src[i..end], "url") {
+                    let at = skip_space(src, end, limit)
+                    if at < limit && src[at] == '(' {
+                        if close_paren(src, at, limit, true) is .Some(close) { end = close + 1 }
+                    }
+                }
+                i = end
+            }
+            .Ident => i = ident_end(src, i + 1, limit),
+            _ => i += 1,
+        }
+    }
+    .None
+}
+
+/// Like `close_paren` for calls that nothing may nest in. Stops at the first
+/// sign that this one is no literal color.
+pub fn close_literal(src: [u8], open: u64, limit: u64) -> Option<u64> {
+    let i = open + 1
+    while i < limit {
+        let b = src[i]
+        if b == ')' { return .Some(i) }
+        if b == '(' || b == ';' || b == '{' || b == '}' || b == '"' || b == 39 { return .None }
+        i = if b == '/' && at_comment(src, i, limit) { comment_end(src, i, limit) } else { i + 1 }
+    }
+    .None
+}
+
+/// Whether the whole word at `at` is `word`.
+pub fn word_at(src: [u8], at: u64, limit: u64, word: [u8]) -> bool {
+    let end = at + word.len()
+    end <= limit && same_word(src[at..end], word) && (end == limit || !is_ident(src[end])) &&
+        (at == 0 || !is_ident(src[at - 1]))
+}

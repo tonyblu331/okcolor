@@ -1,0 +1,147 @@
+/// Whole stylesheets.
+namespace okcolor
+
+priv struct Sheet {
+    css: str
+    to: str
+    /// Hex, rgb, hsl, hwb, evenlab, named and gradients.
+    counts: [u32; 7] = [0; 7]
+}
+
+priv const RED: str = "oklch(62.8% 0.25768 29.23)"
+priv const BLUE: str = "oklch(45.2% 0.31321 264.05)"
+
+priv fn rewritten(css: str, marker: str = "") -> str {
+    let result = transform(css, marker)
+    if result.copied == 0 { return css.clone() }
+    result.out.to_str() ?? "invalid UTF-8"
+}
+
+priv fn counts_of(css: str) -> [u32; 7] {
+    let c = audit(css)
+    [c.hex, c.rgb, c.hsl, c.hwb, c.evenlab, c.named, c.gradients]
+}
+
+priv fn occurrences(text: str, part: str) -> u64 { text.split(part).len() - 1 }
+
+/// Checks output and counts, and that a second run changes nothing.
+priv fn check(s: Sheet) {
+    let out = rewritten(s.css)
+    assert out == s.to
+    assert rewritten(out) == out
+    assert counts_of(s.css) == s.counts
+}
+
+test "values become OKLCH" {
+    check(Sheet { css: "", to: "" })
+    check(Sheet { css: "a { color: #ff0000; }", to: "a { color: $RED; }", counts: [1, 0, 0, 0, 0, 0, 0] })
+    check(Sheet { css: "a{color:#F00}", to: "a{color:$RED}", counts: [1, 0, 0, 0, 0, 0, 0] })
+    check(Sheet { css: "a{color:rgb(255, 0, 0)}", to: "a{color:$RED}", counts: [0, 1, 0, 0, 0, 0, 0] })
+    check(Sheet { css: "a{color:hsl(0, 100%, 50%)}", to: "a{color:$RED}", counts: [0, 0, 1, 0, 0, 0, 0] })
+    check(Sheet { css: "a{color:hwb(0 0% 0%)}", to: "a{color:$RED}", counts: [0, 0, 0, 1, 0, 0, 0] })
+    check(Sheet { css: "a{color:color(srgb 1 0 0)}", to: "a{color:$RED}", counts: [0, 1, 0, 0, 0, 0, 0] })
+    check(Sheet { css: "a{color:RED}", to: "a{color:$RED}", counts: [0, 0, 0, 0, 0, 1, 0] })
+    check(Sheet {
+        css: "a{color:evenlch(0.53237 0.41892 32.29)}",
+        to: "a{color:$RED}",
+        counts: [0, 0, 0, 0, 1, 0, 0],
+    })
+    check(Sheet { css: "a{color:#ff000080}", to: "a{color:oklch(62.8% 0.25768 29.23 / 0.502)}", counts: [1, 0, 0, 0, 0, 0, 0] })
+    check(Sheet {
+        css: "a{color:red;border:1px solid #00f}",
+        to: "a{color:$RED;border:1px solid $BLUE}",
+        counts: [1, 0, 0, 0, 0, 1, 0],
+    })
+}
+
+test "a color without a separator gets one" {
+    assert rewritten("a{border:1px solid#f00}") == "a{border:1px solid $RED}"
+}
+
+test "text that only looks like a color stays" {
+    let same: [str; 14] = [
+        "a{color:oklch(50% 0.2 180)}", "a{color:transparent}", "a{color:currentColor}", "a{color:var(--red)}",
+        "#fff{margin:0}", "a:hover{margin:0}", ".red:not(.blue) a{margin:0}", "a::before{content:\"#ff0000\"}",
+        "a{background:url(red.png#f00)}", "a{color:/* #f00 */ inherit}", "a{animation-name:red}", "a{font-family:Red}",
+        "@supports selector(.red){}", "a{color:red(1)}",
+    ]
+    for css in same {
+        assert rewritten(css) == css
+        assert counts_of(css) == [0, 0, 0, 0, 0, 0, 0]
+    }
+}
+
+test "conditions of at-rules hold values" {
+    assert rewritten("@supports (color: red) { a { color: blue; } }") == "@supports (color: $RED) { a { color: $BLUE; } }"
+    assert rewritten("@container style(color: red) { a { color: blue; } }") ==
+        "@container style(color: $RED) { a { color: $BLUE; } }"
+    assert rewritten("@supports selector(.red) { a { color: red; } }") == "@supports selector(.red) { a { color: $RED; } }"
+}
+
+test "a registered property converts only as a color" {
+    let color = "@property --a { syntax: \"<color>\"; inherits: false; initial-value: red; }"
+    assert occurrences(rewritten(color), RED) == 1
+    let length = "@property --a { syntax: \"<length>\"; inherits: false; initial-value: red; }"
+    assert rewritten(length) == length
+}
+
+test "a marked line keeps its colors" {
+    let line = "a { color: #ff0000; /* OKLCH-ignore */ }"
+    assert rewritten(line) == line
+    assert rewritten("$line\nb { color: red; }") == "$line\nb { color: $RED; }"
+    assert ignored_lines("a\nb /* oklch-ignore */\nc\nd /* oklch-ignore */", "").len() == 2
+    assert ignored_lines("a { color: red; }", "").len() == 0
+}
+
+test "a custom marker replaces the default one" {
+    let css = "a{color:red} /* keep */\nb{color:red} /* oklch-ignore */\nc{color:red} /* KEEP */"
+    assert rewritten(css, "keep") == "a{color:red} /* keep */\nb{color:$RED} /* oklch-ignore */\nc{color:$RED} /* KEEP */"
+}
+
+test "gradients gain stops and an interpolation space" {
+    for name in ["linear", "radial", "conic", "repeating-linear", "repeating-radial", "repeating-conic"] {
+        let css = "a{background:$name-gradient(red, blue)}"
+        let out = rewritten(css)
+        assert out.starts_with("a{background:$name-gradient(in oklab, $RED")
+        assert out.ends_with("$BLUE)}")
+        assert occurrences(out, "oklch(") > 2
+        assert rewritten(out) == out
+        assert counts_of(css) == [0, 0, 0, 0, 0, 2, 1]
+    }
+}
+
+test "a gradient that names its space keeps it" {
+    assert rewritten("a{background:linear-gradient(in oklch, red, blue)}") ==
+        "a{background:linear-gradient(in oklch, $RED, $BLUE)}"
+}
+
+test "broken and deeply nested input ends quickly" {
+    for part in ["rgb(", "rgb(from ", "var(", "linear-gradient(", "url(", "a:(b:", "@supports (a:(", "a:b{", "/*", "\""] {
+        let css = std.bytes.Bytes.new()
+        css.push_str("a{b:")
+        for _i: u64 in 0..20_000 { css.push_str(part) }
+        assert transform(css).copied == 0
+        for _i: u64 in 0..20_000 { css.push_str(")") }
+        assert transform(css).copied == 0
+    }
+}
+
+test "a color repeated often is written the same each time" {
+    let css = std.bytes.Bytes.new()
+    let expected = std.bytes.Bytes.new()
+    for i: u32 in 0..2000 {
+        // Shades that share slots, with a gradient that takes its output back in between.
+        let hex = ((i % 300) * 0x010305) & 0xffffff
+        css.push_str("a{color:#")
+        css.push_hex(hex.to_u64(), 6, .Lower)
+        css.push_str("}")
+        expected.push_str("a{color:")
+        push_oklch(mut expected, rgb8(hex).oklch(), .None)
+        expected.push_str("}")
+        if i % 7 == 0 {
+            css.push_str("b{background:linear-gradient(#f00)}")
+            expected.push_str("b{background:linear-gradient(in oklab, $RED)}")
+        }
+    }
+    assert std.slice.eq(transform(css).out, expected)
+}

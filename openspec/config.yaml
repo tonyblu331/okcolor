@@ -2,11 +2,11 @@
 schema: spec-driven
 
 context: |
-  Tech stack: Rust (wasm-pack, wasm-bindgen, memchr, aho-corasick) + TypeScript (ESM, tsdown, Vitest)
-  Architecture: Rust/WebAssembly core engine (scanner, parser, math, cache, formatter) + thin TS wrapper (CLI, Vite plugin, WASM glue)
-  Testing: Vitest (TS unit/integration), cargo test (Rust unit/integration)
-  Style: ESLint + Prettier + TypeScript strict mode + Rust stable/clippy
-  WASM profile: lto=true, opt-level="z", codegen-units=1
+  Tech stack: Blood (compiled to WASM) + TypeScript (ESM, tsdown, Vitest)
+  Architecture: Blood/WebAssembly core engine (scanner, parser, math, formatter) + thin TS wrapper (CLI, Vite plugin, WASM glue)
+  Testing: Vitest (TS unit/integration), npm run test:engine (Blood)
+  Style: ESLint + Prettier + TypeScript strict mode
+  WASM: under 100,000 bytes after wasm-opt -O3
 
 strict_tdd: true
 
@@ -14,16 +14,16 @@ testing:
   test_runner:
     command: "npm test"
     framework: vitest
-  rust_tests:
-    command: "cargo test"
-    framework: cargo
+  engine_tests:
+    command: "npm run test:engine"
+    framework: blood
   layers:
     unit:
       js_ts: vitest
-      rust: cargo test
+      blood: npm run test:engine
     integration:
       js_ts: vitest (WASM bindings)
-      rust: cargo test
+      blood: npm run test:engine
     e2e: not_installed
   coverage:
     available: true
@@ -31,12 +31,10 @@ testing:
   quality:
     linter:
       js_ts: eslint
-      rust: cargo clippy
     type_checker:
       js_ts: "npx tsc --noEmit"
     formatter:
       js_ts: prettier
-      rust: rustfmt
 
 rules:
   proposal:
@@ -57,13 +55,13 @@ rules:
     - Keep tasks completable in one session
   apply:
     - Follow existing code patterns (byte-level, no allocations in hot path)
-    - Load relevant coding skills (Rust best practices)
+    - Load relevant coding skills
     - All changes MUST pass existing tests first
     - RED-GREEN-REFACTOR: write failing test first
     - Benchmark before/after for ALL performance changes
-    - test_command: "npm test && cargo test"
+    - test_command: "npm test && npm run test:engine"
   verify:
-    - Run ALL tests: npm test (TS) && cargo test (Rust)
+    - Run ALL tests: npm test (TS) && npm run test:engine (Blood)
     - Run benchmarks: npm run bench
     - Compare against every spec scenario
     - Verify no regression in any color format

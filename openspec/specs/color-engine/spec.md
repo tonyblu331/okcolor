@@ -6,7 +6,7 @@
 ## Overview
 
 okcolor transforms legacy CSS color formats to OKLCH at build time through a
-Rust/WASM scanner plus TypeScript adapters for CLI, Vite, token compilation, and
+WASM scanner (written in Blood) plus TypeScript adapters for CLI, Vite, token compilation, and
 single-color transforms.
 
 The v1 operational color model is OKLCH/OKLab for SDR web colors. CAM16, JzAzBz,
@@ -54,7 +54,7 @@ oracle fixtures, tolerances, and DX behavior.
 |----------|---------|--------|
 | `transformCss(css, ignoreComment?)` | Transform CSS string to OKLCH | ✅ |
 | `auditCss(css)` | Audit CSS, return stats JSON | ✅ |
-| `colorToOklch(color)` | Single color value → OKLCH | ✅ |
+| `convertColor(color, to?)` | Single color value → any space, Evenlch by default | ✅ |
 | `convertColor(color, space)` | Single color conversion | ✅ |
 | `okColor(options?)` | Vite plugin factory | ✅ |
 | `compileTokens(inputPath, options?)` | Compile design tokens to layered CSS/report/design tokens | ✅ |
@@ -97,7 +97,7 @@ Do not copy old benchmark claims into release copy without rerunning the current
 
 ## Architecture Status
 
-The Rust scanner is split into deep modules under `packages/core-wasm/src/scan/`.
+The scanner is written in Blood, in `packages/core-wasm/engine/`.
 The token compiler still needs architecture deepening: `src/token/compiler.ts` currently
 mixes parsing, recipe resolution, transform orchestration, CSS rendering, contrast audit,
 report assembly, and file IO. Future work should extract domain modules, application use

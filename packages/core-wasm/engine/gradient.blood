@@ -1,0 +1,342 @@
+/// Gradients: native `in oklab` interpolation plus the stops that make it
+/// follow Evenlab.
+namespace okcolor
+
+/// Compiles the gradient whose arguments are `src[from..to]`.
+pub fn Scan.gradient(mut s: Scan, src: [u8], from: u64, to: u64) {
+    let before = s.counts
+    let copied = s.copied
+    let length = s.out.len()
+    if s.writes {
+        s.flush(src, from)
+        let start = s.out.len()
+        let prelude = prelude_of(src, from, to)
+        if !(prelude is .Keep) { s.out.push_str(if prelude is .Geometry { "in oklab " } else { "in oklab, " }) }
+        let prefixed = s.out.len()
+        // A protected line keeps its bytes, so no stops go beside it.
+        let blended = prefixed > start && !s.touches_ignored(from, to) &&
+            s.blended_stops(src, from, to, prelude is .Geometry)
+        if blended {
+            s.copied = to
+        } else {
+            s.rewind(prefixed)
+            s.counts = before
+            s.gradient_colors(src, from, to)
+            s.flush(src, to)
+        }
+    } else {
+        s.gradient_colors(src, from, to)
+    }
+    if s.counts.total() == before.total() {
+        // Nothing to compile: leave the gradient as it was.
+        s.copied = copied
+        s.rewind(length)
+    } else {
+        s.counts.gradients += 1
+    }
+}
+
+pub fn Counts.total(c: Counts) -> u32 { c.hex + c.rgb + c.hsl + c.hwb + c.evenlab + c.named }
+
+/// What a gradient starts with.
+@derive(Copy, Eq)
+priv enum Prelude {
+    /// Already names an interpolation space, or cannot be read.
+    Keep
+    /// An angle, a shape or a position: shares its argument with `in oklab`.
+    Geometry
+    Stops
+}
+
+priv const GEOMETRY: [str; 13] = [
+    "to",
+    "from",
+    "at",
+    "circle",
+    "ellipse",
+    "closest-side",
+    "farthest-side",
+    "closest-corner",
+    "farthest-corner",
+    "calc",
+    "min",
+    "max",
+    "clamp",
+]
+
+priv fn prelude_of(src: [u8], from: u64, to: u64) -> Prelude {
+    let i = okcolor.css.skip_blank(src, from, to)
+    let word = src[i..okcolor.css.ident_end(src, i, to)]
+    let geometry = i < to && (okcolor.css.is_digit(src[i]) || src[i] == '+' || src[i] == '-' || src[i] == '.')
+    for k: u64 in 0..13 {
+        if same_word(word, GEOMETRY[k]) { geometry = true }
+    }
+    // A substitution could turn into geometry or a color stop.
+    if (same_word(word, "var") || same_word(word, "env")) && i + 3 < to && src[i + 3] == '(' { return .Keep }
+    while i < to {
+        match okcolor.css.class_of(src[i]) {
+            .Quote => return .Keep,
+            .Letter | .Ident => {
+                let end = okcolor.css.ident_end(src, i, to)
+                if same_word(src[i..end], "in") { return .Keep }
+                i = end
+            }
+            .Slash => i = if okcolor.css.at_comment(src, i, to) { okcolor.css.comment_end(src, i, to) } else { i + 1 },
+            _ => {
+                if src[i] == ',' { break }
+                if src[i] == '(' {
+                    let .Some(close) = okcolor.css.close_paren(src, i, to) else { return .Keep }
+                    i = close
+                }
+                i += 1
+            }
+        }
+    }
+    if geometry { .Geometry } else { .Stops }
+}
+
+/// One color stop as written.
+@derive(Copy)
+priv struct Stop {
+    from: u64
+    to: u64
+    /// Where the color ends and its positions start.
+    color_end: u64
+    call: Call
+    /// `.None` for colors the browser has to resolve.
+    color: Option<Color>
+    evenlab: [f64; 3] = [0.0, 0.0, 0.0]
+    /// Zero, one or two positions as written.
+    positions: u64 = 0
+}
+
+@derive(Copy)
+priv struct Place {
+    stop: u64
+    at: Option<f64>
+}
+
+/// Writes the arguments with every color compiled and the added stops between.
+///
+/// Answers false when positions cannot be resolved at build time: color hints,
+/// substitutions, `calc()`, mixed units, or lengths without an end. A stop with
+/// an unknown color is fine; the blends beside it stay as they are.
+priv fn Scan.blended_stops(mut s: Scan, src: [u8], from: u64, to: u64, geometry: bool) -> bool {
+    let stops: Vec<Stop> = Vec.with_capacity(8)
+    let places: Vec<Place> = Vec.with_capacity(8)
+    let unit: [u8] = src[from..from]
+    let in_prelude = geometry
+    let start = from
+    let i = from
+    while i <= to {
+        if i < to && src[i] != ',' {
+            match okcolor.css.class_of(src[i]) {
+                .Quote => return false,
+                .Slash => {
+                    if okcolor.css.at_comment(src, i, to) { return false }
+                    i += 1
+                }
+                .Mark => {
+                    if src[i] == '(' {
+                        let .Some(close) = okcolor.css.close_paren(src, i, to) else { return false }
+                        if has_comment(src, i, close) { return false }
+                        i = close
+                    }
+                    i += 1
+                }
+                _ => {
+                    if src[i] == '\\' { return false }
+                    i += 1
+                }
+            }
+            continue
+        }
+        let first = okcolor.css.skip_space(src, start, i)
+        let last = i
+        while last > first && okcolor.css.is_space(src[last - 1]) { last -= 1 }
+        i += 1
+        start = i
+        if in_prelude {
+            in_prelude = false
+            s.out.push_bytes(src[first..last])
+            s.out.push_str(", ")
+            continue
+        }
+        let .Some(stop) = read_stop(src, first, last) else { return false }
+        let stop = stop
+        let at = okcolor.css.skip_space(src, stop.color_end, last)
+        while at < last {
+            let end = at
+            while end < last && !okcolor.css.is_space(src[end]) { end += 1 }
+            let number_end = end
+            while number_end > at && (src[number_end - 1] == '%' || okcolor.css.is_letter(src[number_end - 1])) {
+                number_end -= 1
+            }
+            let .Some(value) = number(src[at..number_end]) else { return false }
+            let own = src[number_end..end]
+            if unit.len() == 0 { unit = own }
+            // A bare zero is fine in any unit; other bare numbers are not.
+            if value != 0.0 && (own.len() == 0 || !same_unit(own, unit)) { return false }
+            if value.abs() > 1.0e9 { return false }
+            places.push(Place { stop: stops.len(), at: .Some(value) })
+            stop.positions += 1
+            at = okcolor.css.skip_space(src, end, last)
+        }
+        if stop.positions > 2 { return false }
+        if stop.positions == 0 { places.push(Place { stop: stops.len(), at: .None }) }
+        stops.push(stop)
+    }
+    if stops.len() < 2 { return false }
+    let unit: [u8] = if unit.len() == 0 { "%" } else { unit }
+    if !resolve_places(mut places, unit) { return false }
+
+    let blends: Vec<okcolor.evenlab.Blend> = Vec.with_capacity(8)
+    let last = places.len() - 1
+    for n in 0..places.len() {
+        let index = places[n].stop
+        let stop = stops[index]
+        let at = places[n].at ?? 0.0
+        if n == 0 || places[n - 1].stop != index {
+            if stop.color is .Some(color) {
+                s.count_stop(src, stop)
+                s.push_color(color, 0)
+                s.out.push_bytes(src[stop.color_end..stop.to])
+            } else {
+                s.out.push_bytes(src[stop.from..stop.to])
+            }
+            // Added neighbors would otherwise pull this stop off its place.
+            if stop.positions == 0 && n != 0 && n != last {
+                s.out.push_byte(' ')
+                push_position(mut s.out, at)
+                s.out.push_bytes(unit)
+            }
+        }
+        if n == last { break }
+        let next = places[n + 1]
+        if next.stop == index { continue }
+        blends.clear()
+        s.push_blend(stop, stops[next.stop], at, next.at ?? 0.0, unit, mut blends)
+        s.out.push_str(", ")
+    }
+    true
+}
+
+priv fn same_unit(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] | 32 != b[i] | 32 { return false }
+    }
+    true
+}
+
+priv fn has_comment(src: [u8], from: u64, to: u64) -> bool {
+    for i in from..to {
+        let c = okcolor.css.class_of(src[i])
+        if c is .Quote || src[i] == '\\' || (c is .Slash && okcolor.css.at_comment(src, i, to)) { return true }
+    }
+    false
+}
+
+/// The stop in `src[from..to]`, or nothing if it may not be a color stop.
+priv fn read_stop(src: [u8], from: u64, to: u64) -> Option<Stop> {
+    if from >= to { return .None }
+    if src[from] == '#' {
+        let end = from
+        while end < to && !okcolor.css.is_space(src[end]) { end += 1 }
+        return .Some(with_color(src, from, to, end, .Other, parse_hex(src[from + 1..end])))
+    }
+    if !okcolor.css.is_letter(src[from]) { return .None }
+    let end = okcolor.css.ident_end(src, from, to)
+    if end == to || okcolor.css.is_space(src[end]) {
+        let color: Option<Color> = if named_color(src[from..end]) is .Some(rgb) { .Some(rgb8(rgb)) } else { .None }
+        return .Some(with_color(src, from, to, end, .Other, color))
+    }
+    if src[end] != '(' { return .None }
+    let close = okcolor.css.close_paren(src, end, to)?
+    if close + 1 < to && !okcolor.css.is_space(src[close + 1]) { return .None }
+    let word = src[from..end]
+    let call = call_named(word)
+    // Other calls may be positions, as calc() is, or several stops, as var().
+    if !call.is_color() && !(call is .Oklch) {
+        if !(call is .Native) || same_word(word, "var") || same_word(word, "env") || same_word(word, "calc") {
+            return .None
+        }
+    }
+    // Native functions can hold wide-gamut colors, which would be clipped here.
+    let color: Option<Color> = if call.is_color() { parse_call(call, src, end + 1, close) } else { .None }
+    .Some(with_color(src, from, to, close + 1, call, color))
+}
+
+priv fn with_color(src: [u8], from: u64, to: u64, color_end: u64, call: Call, color: Option<Color>) -> Stop {
+    let stop = Stop { from, to, color_end, call, color }
+    if color is .Some(c) { stop.evenlab = okcolor.evenlab.from_linear(c.linear()) }
+    stop
+}
+
+priv fn Scan.count_stop(mut s: Scan, src: [u8], stop: Stop) {
+    if stop.call.is_color() {
+        s.count(stop.call)
+    } else if src[stop.from] == '#' {
+        s.counts.hex += 1
+    } else {
+        s.counts.named += 1
+    }
+}
+
+/// Fills in and orders positions as CSS Images does for color stops.
+priv fn resolve_places(mut places: Vec<Place>, unit: [u8]) -> bool {
+    let n = places.len()
+    if places[0].at is .None { places[0].at = .Some(0.0) }
+    if places[n - 1].at is .None {
+        places[n - 1].at = if unit[0] == '%' {
+            .Some(100.0)
+        } else if same_word(unit, "deg") {
+            .Some(360.0)
+        } else if same_word(unit, "turn") {
+            .Some(1.0)
+        } else {
+            return false
+        }
+    }
+    let known: u64 = 0
+    let before = places[0].at ?? 0.0
+    for i in 1..n {
+        if places[i].at is .Some(written) {
+            let at = std.f64.max(written, before)
+            let step = (at - before) / (i - known).to_f64()
+            for k in known + 1..i { places[k].at = .Some(before + step * (k - known).to_f64()) }
+            places[i].at = .Some(at)
+            known = i
+            before = at
+        }
+    }
+    true
+}
+
+priv fn Scan.push_blend(
+    mut s: Scan,
+    p: Stop,
+    q: Stop,
+    at: f64,
+    next: f64,
+    unit: [u8],
+    mut blends: Vec<okcolor.evenlab.Blend>,
+) {
+    let .Some(first) = p.color else { return }
+    let .Some(second) = q.color else { return }
+    let a0 = first.alpha ?? 1.0
+    let a1 = second.alpha ?? 1.0
+    // A fade to nothing keeps its color, and a hard edge has no blend.
+    if a0 <= 0.0 || a1 <= 0.0 || next <= at { return }
+    let plain = first.alpha is .None && second.alpha is .None
+    okcolor.evenlab.blend(p.evenlab, q.evenlab, mut blends)
+    for b in blends {
+        // CSS premultiplies: a color counts for less the more see-through it is.
+        let t = b.share * a0 / (a1 + b.share * (a0 - a1))
+        s.out.push_str(", ")
+        push_oklch(mut s.out, to_polar(b.oklab), if plain { .None } else { .Some(a0 + (a1 - a0) * t) })
+        s.out.push_byte(' ')
+        push_position(mut s.out, at + (next - at) * t)
+        s.out.push_bytes(unit)
+    }
+}

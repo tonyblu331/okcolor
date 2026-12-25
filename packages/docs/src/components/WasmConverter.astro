@@ -9,7 +9,7 @@ import GamutViewer from './converter/GamutViewer.astro'
   <header class="converter-header">
     <p>Color converter</p>
     <h2>Inspect the conversion, not the decoration.</h2>
-    <span>Powered by the same Rust/WASM engine used by okcolor.</span>
+    <span>Powered by the same WASM engine that okcolor uses, written in Blood.</span>
   </header>
 
   <main class="converter-shell" aria-label="Color conversion result and gamut views">
@@ -23,16 +23,16 @@ import GamutViewer from './converter/GamutViewer.astro'
 </section>
 
 <script>
-  import { unpackChroma } from '../../../../src/chroma'
-  import init, {
-    convert_color,
-    expand_oklch_chroma,
-    fit_oklch_gamut,
-    oklch_chroma_max,
-    oklch_in_gamut,
-    oklch_relative_luminance,
-  } from '../../../core-wasm/pkg/okcolor_core.js'
-  import wasmUrl from '../../../core-wasm/pkg/okcolor_core_bg.wasm?url'
+  import { linkEngine } from '../../../../src/engine'
+  import wasmUrl from '../../../core-wasm/build/okcolor.wasm?url'
+
+  let engine
+
+  async function startEngine() {
+    const { imports, start } = linkEngine()
+    const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl), imports)
+    engine = start(instance)
+  }
 
   const roots = document.querySelectorAll('[data-ok-converter]')
 
@@ -96,7 +96,7 @@ import GamutViewer from './converter/GamutViewer.astro'
     bindConverterEvents(elements, state, render)
 
     try {
-      await init({ module_or_path: wasmUrl })
+      await startEngine()
       state.ready = true
       setStatus(elements, 'WASM engine ready. Try a hex, rgb(), hsl(), hwb(), named color, or OKLCH value.', 'ready')
       render()
@@ -119,8 +119,8 @@ import GamutViewer from './converter/GamutViewer.astro'
       const strength = Number(elements.strength.value)
       elements.strengthLabel.textContent = state.mode === 'expand' ? `${Math.round(strength * 100)}%` : `+${Math.round(strength * 100)}%`
 
-      const oklchCss = convert_color(sourceText, 'oklch')
-      const fallbackCss = convert_color(sourceText, 'hex') || sourceText
+      const oklchCss = engine.convertColor(sourceText, 'oklch')
+      const fallbackCss = engine.convertColor(sourceText, 'hex') || sourceText
 
       if (!oklchCss) {
         state.lastResult = null
@@ -148,19 +148,19 @@ import GamutViewer from './converter/GamutViewer.astro'
 
       syncChannelControls(elements, source)
 
-      const sourceInTarget = oklch_in_gamut(source.l, source.c, source.h, targetGamut)
+      const sourceInTarget = engine.math.inGamut({ l: source.l, c: source.c, h: source.h }, targetGamut)
       const visibleMappings = state.mappingEnabled ? getVisibleMappings(source, targetGamut, strength, state.visibleMappings) : []
       const activeMapping = visibleMappings.find((entry) => entry.mode === state.mode) ?? visibleMappings[0]
       const result =
         activeMapping?.result ?? {
           color: source,
-          cMax: oklch_chroma_max(source.l, source.h, targetGamut) || 0,
+          cMax: engine.math.chromaMax(source.l, source.h, targetGamut) || 0,
           inGamut: sourceInTarget,
           neutralSkipped: false,
         }
       const resultCss = formatOklch(result.color)
       const resultFallback = fallbackCss
-      const resultInTarget = oklch_in_gamut(result.color.l, result.color.c, result.color.h, targetGamut)
+      const resultInTarget = engine.math.inGamut({ l: result.color.l, c: result.color.c, h: result.color.h }, targetGamut)
       const contrast = contrastSummary(result.color)
       const modeLabel = activeMapping?.mode === 'expand' ? 'expanded' : 'saturated'
       const mappingSummary = visibleMappings.map((entry) => entry.label).join(' + ')
@@ -354,7 +354,7 @@ import GamutViewer from './converter/GamutViewer.astro'
   }
 
   function pickFromGamut(event, elements, state, render) {
-    const current = parseOklch(convert_color(elements.input.value.trim(), 'oklch') || '')
+    const current = parseOklch(engine.convertColor(elements.input.value.trim(), 'oklch') || '')
     if (!current) return
 
     const pick = state.viewMode === 'triangle'
@@ -373,7 +373,7 @@ import GamutViewer from './converter/GamutViewer.astro'
     const y = clamp(event.clientY - rect.top, 0, height)
     const hue = normalizeHue((x / width) * 360)
     const viewMaxC = getPlaneMaxChroma(l, targetGamut)
-    const cMax = oklch_chroma_max(l, hue, targetGamut) || 0
+    const cMax = engine.math.chromaMax(l, hue, targetGamut) || 0
     const c = clamp((1 - y / height) * viewMaxC, 0, cMax)
 
     return { l, c, h: hue }
@@ -389,22 +389,22 @@ import GamutViewer from './converter/GamutViewer.astro'
     const left = 0.5 - halfWidth
     const right = 0.5 + halfWidth
     const l = y > 0.999 ? 0.5 : clamp((clamp(x, left, right) - left) / Math.max(0.001, right - left), 0, 1)
-    const cMax = oklch_chroma_max(l, hue, targetGamut) || 0
+    const cMax = engine.math.chromaMax(l, hue, targetGamut) || 0
 
     return { l, c: clamp(y * cMax, 0, cMax), h: normalizeHue(hue) }
   }
 
   function transformColor(source, targetGamut, strength, mode) {
     if (mode === 'expand') {
-      const expanded = parseTransform(expand_oklch_chroma(source.l, source.c, source.h, targetGamut, strength))
+      const expanded = parseTransform(engine.math.expandChroma(source, targetGamut, strength), targetGamut)
       if (expanded) return expanded
     }
 
     if (source.c < 0.02) {
       return {
         color: source,
-        cMax: oklch_chroma_max(source.l, source.h, targetGamut) || 0,
-        inGamut: oklch_in_gamut(source.l, source.c, source.h, targetGamut) || false,
+        cMax: engine.math.chromaMax(source.l, source.h, targetGamut) || 0,
+        inGamut: engine.math.inGamut({ l: source.l, c: source.c, h: source.h }, targetGamut) || false,
         neutralSkipped: true,
       }
     }
@@ -414,13 +414,13 @@ import GamutViewer from './converter/GamutViewer.astro'
       c: source.c * (1 + strength),
       h: source.h,
     }
-    const fitted = parseTransform(fit_oklch_gamut(boosted.l, boosted.c, boosted.h, targetGamut))
+    const fitted = parseTransform(engine.math.fitGamut(boosted, targetGamut), targetGamut)
     if (fitted) return fitted
 
     return {
       color: source,
       cMax: source.c,
-      inGamut: oklch_in_gamut(source.l, source.c, source.h, targetGamut) || false,
+      inGamut: engine.math.inGamut({ l: source.l, c: source.c, h: source.h }, targetGamut) || false,
       neutralSkipped: false,
     }
   }
@@ -437,11 +437,10 @@ import GamutViewer from './converter/GamutViewer.astro'
       }))
   }
 
-  function parseTransform(value) {
-    const parsed = unpackChroma(value)
-    if (!parsed) return null
-    const { l, c, h, ...details } = parsed
-    return { color: { l, c, h }, ...details }
+  function parseTransform(value, targetGamut) {
+    if (!value) return null
+    const { oklch, ...details } = value
+    return { color: oklch, ...details, inGamut: engine.math.inGamut(oklch, targetGamut) || false }
   }
 
   function parseOklch(value) {
@@ -469,7 +468,7 @@ import GamutViewer from './converter/GamutViewer.astro'
   }
 
   function contrastSummary(background) {
-    const y = oklch_relative_luminance(background.l, background.c, background.h)
+    const y = engine.oklchLuminance(background)
     const whiteRatio = wcagContrastRatio(1, y)
     const blackRatio = wcagContrastRatio(0, y)
     const foreground = whiteRatio >= blackRatio ? 'White' : 'Black'
@@ -680,7 +679,7 @@ import GamutViewer from './converter/GamutViewer.astro'
     if (px < left || px > right) return null
 
     const l = py > 0.999 ? 0.5 : clamp((px - left) / Math.max(0.001, right - left), 0, 1)
-    const cMax = oklch_chroma_max(l, hue, targetGamut) || 0
+    const cMax = engine.math.chromaMax(l, hue, targetGamut) || 0
     return { l, c: py * cMax, h: hue }
   }
 
@@ -727,7 +726,7 @@ import GamutViewer from './converter/GamutViewer.astro'
 
   function triangleMarkerPoint(color, fixedHue, targetGamut, frame) {
     const l = clamp(color.l, 0, 1)
-    const cMax = oklch_chroma_max(l, fixedHue, targetGamut) || 0.001
+    const cMax = engine.math.chromaMax(l, fixedHue, targetGamut) || 0.001
     const y = clamp(color.c / cMax, 0, 1)
     const left = 0.5 - (1 - y) * 0.5
     const right = 0.5 + (1 - y) * 0.5
@@ -819,7 +818,7 @@ import GamutViewer from './converter/GamutViewer.astro'
     const grid = buildContourGrid(96, 52, (x, y) => {
       const hue = (x / 96) * 360
       const chroma = (1 - y / 52) * viewMaxC
-      return oklch_in_gamut(lightness, chroma, hue, targetGamut)
+      return engine.math.inGamut({ l: lightness, c: chroma, h: hue }, targetGamut)
     })
     drawContourGrid(ctx, grid, width, height, targetGamut, muted)
   }
@@ -828,7 +827,7 @@ import GamutViewer from './converter/GamutViewer.astro'
     const grid = buildContourGrid(80, 52, (x, y) => {
       const lightness = x / 80
       const chroma = (1 - y / 52) * viewMaxC
-      return oklch_in_gamut(lightness, chroma, hue, targetGamut)
+      return engine.math.inGamut({ l: lightness, c: chroma, h: hue }, targetGamut)
     })
     drawContourGrid(ctx, grid, width, height, targetGamut, muted)
   }
@@ -1017,7 +1016,7 @@ import GamutViewer from './converter/GamutViewer.astro'
       const row = []
       for (let hi = 0; hi <= hueSteps; hi += 1) {
         const h = (hi / hueSteps) * 360
-        const c = oklch_chroma_max(l, h, targetGamut) || 0
+        const c = engine.math.chromaMax(l, h, targetGamut) || 0
         const color = { l, c, h }
         row.push({
           color,
@@ -1189,7 +1188,7 @@ import GamutViewer from './converter/GamutViewer.astro'
   function getPlaneMaxChroma(l, gamut, ...extraChroma) {
     let max = 0.12
     for (let hue = 0; hue <= 360; hue += 4) {
-      max = Math.max(max, oklch_chroma_max(l, hue, gamut) || 0)
+      max = Math.max(max, engine.math.chromaMax(l, hue, gamut) || 0)
     }
     for (const c of extraChroma) {
       if (Number.isFinite(c)) max = Math.max(max, c * 1.08)
@@ -1200,7 +1199,7 @@ import GamutViewer from './converter/GamutViewer.astro'
   function getLightnessSliceMaxChroma(hue, gamut, ...extraChroma) {
     let max = 0.12
     for (let l = 0.02; l <= 0.98; l += 0.02) {
-      max = Math.max(max, oklch_chroma_max(l, hue, gamut) || 0)
+      max = Math.max(max, engine.math.chromaMax(l, hue, gamut) || 0)
     }
     for (const c of extraChroma) {
       if (Number.isFinite(c)) max = Math.max(max, c * 1.08)

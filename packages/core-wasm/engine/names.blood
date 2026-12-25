@@ -1,0 +1,192 @@
+/// The 148 named colors of CSS Color 4 and the hash table that finds them.
+namespace okcolor
+
+priv struct Name {
+    name: str
+    rgb: u32
+}
+
+priv const NAMES: [Name; 148] = [
+    Name { name: "aliceblue", rgb: 0xf0f8ff },
+    Name { name: "antiquewhite", rgb: 0xfaebd7 },
+    Name { name: "aqua", rgb: 0x00ffff },
+    Name { name: "aquamarine", rgb: 0x7fffd4 },
+    Name { name: "azure", rgb: 0xf0ffff },
+    Name { name: "beige", rgb: 0xf5f5dc },
+    Name { name: "bisque", rgb: 0xffe4c4 },
+    Name { name: "black", rgb: 0x000000 },
+    Name { name: "blanchedalmond", rgb: 0xffebcd },
+    Name { name: "blue", rgb: 0x0000ff },
+    Name { name: "blueviolet", rgb: 0x8a2be2 },
+    Name { name: "brown", rgb: 0xa52a2a },
+    Name { name: "burlywood", rgb: 0xdeb887 },
+    Name { name: "cadetblue", rgb: 0x5f9ea0 },
+    Name { name: "chartreuse", rgb: 0x7fff00 },
+    Name { name: "chocolate", rgb: 0xd2691e },
+    Name { name: "coral", rgb: 0xff7f50 },
+    Name { name: "cornflowerblue", rgb: 0x6495ed },
+    Name { name: "cornsilk", rgb: 0xfff8dc },
+    Name { name: "crimson", rgb: 0xdc143c },
+    Name { name: "cyan", rgb: 0x00ffff },
+    Name { name: "darkblue", rgb: 0x00008b },
+    Name { name: "darkcyan", rgb: 0x008b8b },
+    Name { name: "darkgoldenrod", rgb: 0xb8860b },
+    Name { name: "darkgray", rgb: 0xa9a9a9 },
+    Name { name: "darkgreen", rgb: 0x006400 },
+    Name { name: "darkgrey", rgb: 0xa9a9a9 },
+    Name { name: "darkkhaki", rgb: 0xbdb76b },
+    Name { name: "darkmagenta", rgb: 0x8b008b },
+    Name { name: "darkolivegreen", rgb: 0x556b2f },
+    Name { name: "darkorange", rgb: 0xff8c00 },
+    Name { name: "darkorchid", rgb: 0x9932cc },
+    Name { name: "darkred", rgb: 0x8b0000 },
+    Name { name: "darksalmon", rgb: 0xe9967a },
+    Name { name: "darkseagreen", rgb: 0x8fbc8f },
+    Name { name: "darkslateblue", rgb: 0x483d8b },
+    Name { name: "darkslategray", rgb: 0x2f4f4f },
+    Name { name: "darkslategrey", rgb: 0x2f4f4f },
+    Name { name: "darkturquoise", rgb: 0x00ced1 },
+    Name { name: "darkviolet", rgb: 0x9400d3 },
+    Name { name: "deeppink", rgb: 0xff1493 },
+    Name { name: "deepskyblue", rgb: 0x00bfff },
+    Name { name: "dimgray", rgb: 0x696969 },
+    Name { name: "dimgrey", rgb: 0x696969 },
+    Name { name: "dodgerblue", rgb: 0x1e90ff },
+    Name { name: "firebrick", rgb: 0xb22222 },
+    Name { name: "floralwhite", rgb: 0xfffaf0 },
+    Name { name: "forestgreen", rgb: 0x228b22 },
+    Name { name: "fuchsia", rgb: 0xff00ff },
+    Name { name: "gainsboro", rgb: 0xdcdcdc },
+    Name { name: "ghostwhite", rgb: 0xf8f8ff },
+    Name { name: "gold", rgb: 0xffd700 },
+    Name { name: "goldenrod", rgb: 0xdaa520 },
+    Name { name: "gray", rgb: 0x808080 },
+    Name { name: "green", rgb: 0x008000 },
+    Name { name: "greenyellow", rgb: 0xadff2f },
+    Name { name: "grey", rgb: 0x808080 },
+    Name { name: "honeydew", rgb: 0xf0fff0 },
+    Name { name: "hotpink", rgb: 0xff69b4 },
+    Name { name: "indianred", rgb: 0xcd5c5c },
+    Name { name: "indigo", rgb: 0x4b0082 },
+    Name { name: "ivory", rgb: 0xfffff0 },
+    Name { name: "khaki", rgb: 0xf0e68c },
+    Name { name: "lavender", rgb: 0xe6e6fa },
+    Name { name: "lavenderblush", rgb: 0xfff0f5 },
+    Name { name: "lawngreen", rgb: 0x7cfc00 },
+    Name { name: "lemonchiffon", rgb: 0xfffacd },
+    Name { name: "lightblue", rgb: 0xadd8e6 },
+    Name { name: "lightcoral", rgb: 0xf08080 },
+    Name { name: "lightcyan", rgb: 0xe0ffff },
+    Name { name: "lightgoldenrodyellow", rgb: 0xfafad2 },
+    Name { name: "lightgray", rgb: 0xd3d3d3 },
+    Name { name: "lightgreen", rgb: 0x90ee90 },
+    Name { name: "lightgrey", rgb: 0xd3d3d3 },
+    Name { name: "lightpink", rgb: 0xffb6c1 },
+    Name { name: "lightsalmon", rgb: 0xffa07a },
+    Name { name: "lightseagreen", rgb: 0x20b2aa },
+    Name { name: "lightskyblue", rgb: 0x87cefa },
+    Name { name: "lightslategray", rgb: 0x778899 },
+    Name { name: "lightslategrey", rgb: 0x778899 },
+    Name { name: "lightsteelblue", rgb: 0xb0c4de },
+    Name { name: "lightyellow", rgb: 0xffffe0 },
+    Name { name: "lime", rgb: 0x00ff00 },
+    Name { name: "limegreen", rgb: 0x32cd32 },
+    Name { name: "linen", rgb: 0xfaf0e6 },
+    Name { name: "magenta", rgb: 0xff00ff },
+    Name { name: "maroon", rgb: 0x800000 },
+    Name { name: "mediumaquamarine", rgb: 0x66cdaa },
+    Name { name: "mediumblue", rgb: 0x0000cd },
+    Name { name: "mediumorchid", rgb: 0xba55d3 },
+    Name { name: "mediumpurple", rgb: 0x9370db },
+    Name { name: "mediumseagreen", rgb: 0x3cb371 },
+    Name { name: "mediumslateblue", rgb: 0x7b68ee },
+    Name { name: "mediumspringgreen", rgb: 0x00fa9a },
+    Name { name: "mediumturquoise", rgb: 0x48d1cc },
+    Name { name: "mediumvioletred", rgb: 0xc71585 },
+    Name { name: "midnightblue", rgb: 0x191970 },
+    Name { name: "mintcream", rgb: 0xf5fffa },
+    Name { name: "mistyrose", rgb: 0xffe4e1 },
+    Name { name: "moccasin", rgb: 0xffe4b5 },
+    Name { name: "navajowhite", rgb: 0xffdead },
+    Name { name: "navy", rgb: 0x000080 },
+    Name { name: "oldlace", rgb: 0xfdf5e6 },
+    Name { name: "olive", rgb: 0x808000 },
+    Name { name: "olivedrab", rgb: 0x6b8e23 },
+    Name { name: "orange", rgb: 0xffa500 },
+    Name { name: "orangered", rgb: 0xff4500 },
+    Name { name: "orchid", rgb: 0xda70d6 },
+    Name { name: "palegoldenrod", rgb: 0xeee8aa },
+    Name { name: "palegreen", rgb: 0x98fb98 },
+    Name { name: "paleturquoise", rgb: 0xafeeee },
+    Name { name: "palevioletred", rgb: 0xdb7093 },
+    Name { name: "papayawhip", rgb: 0xffefd5 },
+    Name { name: "peachpuff", rgb: 0xffdab9 },
+    Name { name: "peru", rgb: 0xcd853f },
+    Name { name: "pink", rgb: 0xffc0cb },
+    Name { name: "plum", rgb: 0xdda0dd },
+    Name { name: "powderblue", rgb: 0xb0e0e6 },
+    Name { name: "purple", rgb: 0x800080 },
+    Name { name: "rebeccapurple", rgb: 0x663399 },
+    Name { name: "red", rgb: 0xff0000 },
+    Name { name: "rosybrown", rgb: 0xbc8f8f },
+    Name { name: "royalblue", rgb: 0x4169e1 },
+    Name { name: "saddlebrown", rgb: 0x8b4513 },
+    Name { name: "salmon", rgb: 0xfa8072 },
+    Name { name: "sandybrown", rgb: 0xf4a460 },
+    Name { name: "seagreen", rgb: 0x2e8b57 },
+    Name { name: "seashell", rgb: 0xfff5ee },
+    Name { name: "sienna", rgb: 0xa0522d },
+    Name { name: "silver", rgb: 0xc0c0c0 },
+    Name { name: "skyblue", rgb: 0x87ceeb },
+    Name { name: "slateblue", rgb: 0x6a5acd },
+    Name { name: "slategray", rgb: 0x708090 },
+    Name { name: "slategrey", rgb: 0x708090 },
+    Name { name: "snow", rgb: 0xfffafa },
+    Name { name: "springgreen", rgb: 0x00ff7f },
+    Name { name: "steelblue", rgb: 0x4682b4 },
+    Name { name: "tan", rgb: 0xd2b48c },
+    Name { name: "teal", rgb: 0x008080 },
+    Name { name: "thistle", rgb: 0xd8bfd8 },
+    Name { name: "tomato", rgb: 0xff6347 },
+    Name { name: "turquoise", rgb: 0x40e0d0 },
+    Name { name: "violet", rgb: 0xee82ee },
+    Name { name: "wheat", rgb: 0xf5deb3 },
+    Name { name: "white", rgb: 0xffffff },
+    Name { name: "whitesmoke", rgb: 0xf5f5f5 },
+    Name { name: "yellow", rgb: 0xffff00 },
+    Name { name: "yellowgreen", rgb: 0x9acd32 },
+]
+
+/// Slots of the table. Each holds an index into `NAMES` plus one, or 0.
+priv const SLOTS: u64 = 1024
+
+@overflow(wrap)
+@inline
+priv fn hash_name(word: [u8]) -> u64 {
+    let hash: u32 = 0
+    for i in 0..word.len() { hash = hash * 31 + (word[i] | 32).to_u32() }
+    ((hash * 0x9e3779b9) >> 22).to_u64()
+}
+
+priv fn build_slots() -> [u8; 1024] {
+    let slots: [u8; 1024] = [0; 1024]
+    for i: u64 in 0..148 {
+        let at = hash_name(NAMES[i].name)
+        while slots[at] != 0 { at = (at + 1) % SLOTS }
+        slots[at] = (i + 1).to_u8()
+    }
+    slots
+}
+
+priv const NAME_SLOTS: [u8; 1024] = build_slots()
+
+/// The 0xRRGGBB value of a color name in any letter case.
+pub fn named_color(word: [u8]) -> Option<u32> {
+    let at = hash_name(word)
+    loop {
+        let index = NAME_SLOTS[at & 1023].to_u64()
+        if index == 0 { return .None }
+        if same_word(word, NAMES[index - 1].name) { return .Some(NAMES[index - 1].rgb) }
+        at = (at + 1) & 1023
+    }
+}

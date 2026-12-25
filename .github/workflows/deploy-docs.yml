@@ -6,6 +6,7 @@ on:
     paths:
       - 'packages/docs/**'
       - 'src/**'
+      - 'packages/core-wasm/**'
       - '.github/workflows/deploy-docs.yml'
   workflow_dispatch:
 
@@ -25,14 +26,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Setup
+        uses: ./.github/actions/setup
 
       - name: Install docs dependencies
         run: cd packages/docs && npm ci

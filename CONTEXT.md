@@ -35,13 +35,13 @@ implementation accidents.
   `AuditTokens`, `DescribeColor`, or `TransformSingleColor`.
 - **Port** — An interface owned by the application/domain side, for example
   `ColorMathPort`, `TokenSourcePort`, `TokenReportPort`, or `CssEmitterPort`.
-- **Adapter** — A concrete implementation of a port, for example the Rust/WASM math
+- **Adapter** — A concrete implementation of a port, for example the WASM math
   adapter, file-system token adapter, CLI adapter, Vite adapter, or Color.js oracle
   adapter.
 
 ## Current architectural tension
 
-The scanner/Rust engine has healthy depth after the module split. The token compiler
+The engine (Blood, `packages/core-wasm`) has healthy depth after the module split. The token compiler
 does not yet: parsing, recipe resolution, transform orchestration, CSS rendering,
 contrast auditing, report building, and file IO are still concentrated in
 `src/token/compiler.ts`. The next architecture work should deepen this area instead of

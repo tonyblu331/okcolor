@@ -1,0 +1,70 @@
+/// The functions JavaScript calls. `src/engine.ts` is the other side.
+///
+/// Text and records go out through `okcolor_emit`, which copies them before
+/// it returns. The `u32` answers say whether anything was sent.
+namespace okcolor.wasm
+
+extern service Host { fn emit(bytes: [u8]) = "okcolor_emit"; }
+
+/// Build entry. The linker keeps the exports below.
+pub fn root() -> u64 { 0 }
+
+/// 1 and the new stylesheet, or 0 when nothing needs to change.
+@export("okcolor_transform")
+pub fn transform(css: [u8], marker: [u8]) -> u32 needs { Host } {
+    let result = okcolor.transform(css, marker)
+    if result.copied == 0 { return 0 }
+    Host.emit(result.out)
+    1
+}
+
+/// Sends seven little-endian u32 counts in the order of `Counts`.
+@export("okcolor_audit")
+pub fn audit(css: [u8], marker: [u8]) needs { Host } {
+    let c = okcolor.audit(css, marker)
+    let out = std.bytes.Bytes.with_capacity(28)
+    for count in [c.hex, c.rgb, c.hsl, c.hwb, c.evenlab, c.named, c.gradients] { out.push_u32_le(count) }
+    Host.emit(out)
+}
+
+priv const SPACES: [okcolor.Space; 7] = [.Evenlch, .Evenlab, .Oklch, .Hex, .Rgb, .Hsl, .Hwb]
+
+/// `space` counts through `Space`. 0 when the text is no literal color.
+@export("okcolor_convert")
+pub fn convert(text: [u8], space: u32) -> u32 needs { Host } {
+    let .Some(color) = okcolor.parse_color(text) else { return 0 }
+    let out = std.bytes.Bytes.with_capacity(64)
+    color.push(SPACES[space.to_u64()], mut out)
+    Host.emit(out)
+    1
+}
+
+priv fn gamut(p3: u32) -> okcolor.Gamut { if p3 == 0 { .Srgb } else { .DisplayP3 } }
+
+@export("okcolor_in_gamut")
+pub fn in_gamut(l: f64, c: f64, h: f64, p3: u32) -> u32 { if okcolor.in_gamut([l, c, h], gamut(p3)) { 1 } else { 0 } }
+
+@export("okcolor_chroma_max")
+pub fn chroma_max(l: f64, h: f64, p3: u32) -> f64 { okcolor.chroma_max(l, h, gamut(p3)) }
+
+/// Sends chroma, the highest chroma, and 0 or 1 for in gamut and skipped,
+/// as four little-endian f64. A negative `amount` fits instead of expanding.
+@export("okcolor_chroma")
+pub fn chroma(l: f64, c: f64, h: f64, p3: u32, amount: f64) needs { Host } {
+    let r = if amount < 0.0 {
+        okcolor.fit_chroma([l, c, h], gamut(p3))
+    } else {
+        okcolor.expand_chroma([l, c, h], gamut(p3), amount)
+    }
+    let out = std.bytes.Bytes.with_capacity(32)
+    let record: [f64; 4] =
+        [r.chroma, r.chroma_max, if r.in_gamut { 1.0 } else { 0.0 }, if r.neutral_skipped { 1.0 } else { 0.0 }]
+    for x in record { out.push_u64_le(x.to_bits()) }
+    Host.emit(out)
+}
+
+@export("okcolor_srgb_luminance")
+pub fn srgb_luminance(rgb: u32) -> f64 { okcolor.srgb_luminance(rgb) }
+
+@export("okcolor_oklch_luminance")
+pub fn oklch_luminance(l: f64, c: f64, h: f64) -> f64 { okcolor.oklch_luminance([l, c, h]) }

@@ -1,0 +1,220 @@
+/// Color types and the sRGB, OKLab, HSL and HWB conversions.
+namespace okcolor
+
+/// Gamma-encoded sRGB, the type every CSS color parses to and prints from.
+@derive(Copy)
+pub struct Color {
+    pub rgb: [f64; 3]
+    /// `.None` when the source wrote no alpha, which prints none either.
+    pub alpha: Option<f64> = .None
+}
+
+pub const PI: f64 = 3.141592653589793
+
+@inline
+pub fn times(m: [[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
+    [
+        m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
+        m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
+        m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
+    ]
+}
+
+/// 0 to 1, with NaN mapped to 0.
+@inline
+pub fn unit(x: f64) -> f64 {
+    if x > 0.0 {
+        if x < 1.0 { x } else { 1.0 }
+    } else {
+        0.0
+    }
+}
+
+// ── sRGB transfer curve ────────────────────────────────────────────────
+
+priv fn decode(c: f64) -> f64 {
+    let x = c.abs()
+    let y = if x <= 0.04045 { x / 12.92 } else { std.f64.pow((x + 0.055) / 1.055, 2.4) }
+    if c < 0.0 { -y } else { y }
+}
+
+priv fn build_linear() -> [f64; 256] {
+    let table: [f64; 256] = [0.0; 256]
+    for i: u64 in 0..256 { table[i] = decode(i.to_f64() / 255.0) }
+    table
+}
+
+/// Linear light of every 8-bit channel, computed at compile time.
+priv const LINEAR: [f64; 256] = build_linear()
+
+/// Gamma-encoded channel to linear light. Whole 8-bit values use the table.
+@inline
+pub fn to_linear_light(c: f64) -> f64 {
+    let scaled = c * 255.0
+    let byte = std.f64.floor(scaled + 0.5)
+    if byte >= 0.0 && byte <= 255.0 && (byte - scaled).abs() < 1.0e-6 {
+        LINEAR[byte.to_u64() & 255]
+    } else {
+        decode(c)
+    }
+}
+
+/// Linear light to a gamma-encoded channel.
+pub fn to_gamma(c: f64) -> f64 {
+    let x = c.abs()
+    let y = if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 }
+    if c < 0.0 { -y } else { y }
+}
+
+/// WCAG 2 relative luminance of a packed 0xRRGGBB color.
+pub fn srgb_luminance(rgb: u32) -> f64 {
+    let r = LINEAR[((rgb >> 16) & 255).to_u64()]
+    let g = LINEAR[((rgb >> 8) & 255).to_u64()]
+    let b = LINEAR[(rgb & 255).to_u64()]
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+pub fn Color.linear(c: Color) -> [f64; 3] {
+    [to_linear_light(c.rgb[0]), to_linear_light(c.rgb[1]), to_linear_light(c.rgb[2])]
+}
+
+// ── OKLab (Ottosson 2020, CSS Color 4) ─────────────────────────────────
+
+priv const RGB_TO_LMS: [[f64; 3]; 3] = [
+    [0.4122214708, 0.5363325363, 0.0514459929],
+    [0.2119034982, 0.6806995451, 0.1073969566],
+    [0.0883024619, 0.2817188376, 0.6299787005],
+]
+priv const LMS_TO_OKLAB: [[f64; 3]; 3] = [
+    [0.2104542553, 0.7936177850, -0.0040720468],
+    [1.9779984951, -2.4285922050, 0.4505937099],
+    [0.0259040371, 0.7827717662, -0.8086757660],
+]
+priv const LMS_TO_RGB: [[f64; 3]; 3] = [
+    [4.0767416621, -3.3077115913, 0.2309699292],
+    [-1.2684380046, 2.6097574011, -0.3413193965],
+    [-0.0041960863, -0.7034186147, 1.7076147010],
+]
+
+/// Cube root to about 12 digits, which colors never exceed, for half the
+/// divisions of an exact one: a guess from the exponent, then Halley twice.
+@overflow(wrap)
+pub fn cube_root(x: f64) -> f64 {
+    let a = x.abs()
+    if !(a > 1.0e-300) { return 0.0 }
+    let high = (a.to_bits() >> 32).to_u32() / 3 + 715_094_163
+    let y = std.f64.from_bits(high.to_u64() << 32)
+    for _i: u64 in 0..2 {
+        let cube = y * y * y
+        y *= (cube + 2.0 * a) / (2.0 * cube + a)
+    }
+    if x < 0.0 { -y } else { y }
+}
+
+pub fn linear_to_oklab(rgb: [f64; 3]) -> [f64; 3] {
+    let lms = times(RGB_TO_LMS, rgb)
+    times(LMS_TO_OKLAB, [cube_root(lms[0]), cube_root(lms[1]), cube_root(lms[2])])
+}
+
+/// Cone responses of an OKLab color.
+pub fn oklab_to_lms(lab: [f64; 3]) -> [f64; 3] {
+    let l = lab[0] + 0.3963377774 * lab[1] + 0.2158037573 * lab[2]
+    let m = lab[0] - 0.1055613458 * lab[1] - 0.0638541728 * lab[2]
+    let s = lab[0] - 0.0894841775 * lab[1] - 1.2914855480 * lab[2]
+    [l * l * l, m * m * m, s * s * s]
+}
+
+pub fn oklab_to_linear(lab: [f64; 3]) -> [f64; 3] { times(LMS_TO_RGB, oklab_to_lms(lab)) }
+
+/// [L, a, b] to [L, C, h in degrees]. Grays have no hue and get 0.
+pub fn to_polar(lab: [f64; 3]) -> [f64; 3] {
+    let c = std.f64.sqrt(lab[1] * lab[1] + lab[2] * lab[2])
+    if c < 1.0e-6 { return [lab[0], c, 0.0] }
+    let h = std.f64.atan2(lab[2], lab[1]) * (180.0 / PI)
+    [lab[0], c, if h < 0.0 { h + 360.0 } else { h }]
+}
+
+pub fn from_polar(lch: [f64; 3]) -> [f64; 3] {
+    let (sin, cos) = std.f64.sin_cos(lch[2] * (PI / 180.0))
+    [lch[0], lch[1] * cos, lch[1] * sin]
+}
+
+pub fn Color.oklch(c: Color) -> [f64; 3] { to_polar(linear_to_oklab(c.linear())) }
+
+pub fn oklch_to_rgb(lch: [f64; 3]) -> [f64; 3] {
+    let rgb = oklab_to_linear(from_polar(lch))
+    [unit(to_gamma(rgb[0])), unit(to_gamma(rgb[1])), unit(to_gamma(rgb[2]))]
+}
+
+// ── HSL and HWB (CSS Color 4) ──────────────────────────────────────────
+
+/// Hue in degrees from 0 to 360, saturation and lightness from 0 to 1.
+pub fn hsl_to_rgb(h: f64, s: f64, l: f64) -> [f64; 3] {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s
+    let sector = h / 60.0
+    let x = c * (1.0 - (sector - 2.0 * std.f64.floor(sector / 2.0) - 1.0).abs())
+    let m = l - c / 2.0
+    let hi = c + m
+    let mid = x + m
+    if sector < 1.0 {
+        [hi, mid, m]
+    } else if sector < 2.0 {
+        [mid, hi, m]
+    } else if sector < 3.0 {
+        [m, hi, mid]
+    } else if sector < 4.0 {
+        [m, mid, hi]
+    } else if sector < 5.0 {
+        [mid, m, hi]
+    } else {
+        [hi, m, mid]
+    }
+}
+
+pub fn hwb_to_rgb(h: f64, white: f64, black: f64) -> [f64; 3] {
+    if white + black >= 1.0 {
+        let gray = white / (white + black)
+        return [gray, gray, gray]
+    }
+    let rgb = hsl_to_rgb(h, 1.0, 0.5)
+    let k = 1.0 - white - black
+    [rgb[0] * k + white, rgb[1] * k + white, rgb[2] * k + white]
+}
+
+/// [hue in degrees, lowest channel, highest channel].
+priv fn hue_range(rgb: [f64; 3]) -> [f64; 3] {
+    let r = rgb[0]
+    let g = rgb[1]
+    let b = rgb[2]
+    let hi = std.f64.max(r, std.f64.max(g, b))
+    let lo = std.f64.min(r, std.f64.min(g, b))
+    let range = hi - lo
+    if range < 1.0e-8 { return [0.0, lo, hi] }
+    let turn = if hi == r {
+        (g - b) / range + (if g < b { 6.0 } else { 0.0 })
+    } else if hi == g {
+        (b - r) / range + 2.0
+    } else {
+        (r - g) / range + 4.0
+    }
+    [turn * 60.0, lo, hi]
+}
+
+pub fn rgb_to_hsl(rgb: [f64; 3]) -> [f64; 3] {
+    let v = hue_range(rgb)
+    let sum = v[1] + v[2]
+    let range = v[2] - v[1]
+    let s = if range < 1.0e-8 {
+        0.0
+    } else if sum <= 1.0 {
+        range / sum
+    } else {
+        range / (2.0 - sum)
+    }
+    [v[0], s, sum / 2.0]
+}
+
+pub fn rgb_to_hwb(rgb: [f64; 3]) -> [f64; 3] {
+    let v = hue_range(rgb)
+    [v[0], v[1], 1.0 - v[2]]
+}

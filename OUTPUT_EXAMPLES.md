@@ -57,14 +57,14 @@ const stats = auditCss(`
 
 ```json
 {
-  "legacy_count": 3,
-  "hex_count": 1,
-  "rgb_count": 1,
-  "hsl_count": 0,
-  "hwb_count": 0,
-  "named_count": 1,
-  "gradient_count": 0,
-  "unique_count": 0
+  "legacyCount": 3,
+  "hexCount": 1,
+  "rgbCount": 1,
+  "hslCount": 0,
+  "hwbCount": 0,
+  "evenlabCount": 0,
+  "namedCount": 1,
+  "gradientCount": 0
 }
 ```
 
@@ -73,9 +73,9 @@ const stats = auditCss(`
 ### Input
 
 ```ts
-import { colorToOklch } from 'okcolor/core'
+import { convertColor } from 'okcolor/core'
 
-colorToOklch('#ff5a00')
+convertColor('#ff5a00', 'oklch')
 ```
 
 ### Output
@@ -393,11 +393,11 @@ Use this only for playgrounds, inspectors, color pickers, and design-system UIs.
 ### Input
 
 ```ts
-import { colorToOklch, initOkColorBrowser, transformCss } from 'okcolor/browser'
+import { loadOkColor } from 'okcolor/browser'
 
-await initOkColorBrowser()
+const { convertColor, transformCss } = await loadOkColor()
 
-const color = colorToOklch('#ff5a00')
+const color = convertColor('#ff5a00', 'oklch')
 const css = transformCss('.swatch { background: #ff5a00; }')
 ```
 

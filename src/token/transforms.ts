@@ -1,7 +1,7 @@
 import { clamp01, formatOklch, normalizeHue, parseColor, round, roundOklch } from './color.js'
-import { wasmColorMath } from './color-math-port.js'
-import type { ColorMathPort } from './color-math-port.js'
-import type { Gamut, GradeOptions, Oklch, ParsedColor, RecipeName, Strategy, TargetOptions, TransformResult } from './types.js'
+import type { ColorMathPort } from '../engine.js'
+import { wasmColorMath } from '../wasm.js'
+import type { ColorDescription, Gamut, GradeOptions, Oklch, ParsedColor, RecipeName, Strategy, TargetOptions, TransformResult } from './types.js'
 import { DEFAULT_AMOUNT, isRecipeName, NEUTRAL_CHROMA_THRESHOLD, RECIPE_NAMES } from './types.js'
 
 export function findChromaMax(l: number, h: number, gamut: Gamut = 'p3', math: ColorMathPort = wasmColorMath): number {
@@ -90,7 +90,7 @@ export function gradeColor(input: ParsedColor | string, options: GradeOptions): 
   return makeTransformResult(source, roundOklch(next), gamut, cMax, amount, false, { strategy: 'grade', recipe }, math)
 }
 
-export function describeColor(input: string, options: TargetOptions = {}) {
+export function describeColor(input: string, options: TargetOptions = {}): ColorDescription {
   const source = parseColor(input)
   const gamut = options.gamut ?? 'p3'
   const amount = options.amount ?? DEFAULT_AMOUNT
@@ -108,7 +108,7 @@ export function describeColor(input: string, options: TargetOptions = {}) {
     },
     suggestions: {
       literal: formatOklch(source.oklch, source.alpha),
-      [`${gamut} expand ${Math.round(amount * 100)}%`]: expanded.css,
+      expanded: expanded.css,
       premium: premium.css,
     },
   }
@@ -132,7 +132,7 @@ export function formatDescription(input: string, options: TargetOptions = {}): s
     '',
     'Suggestions',
     `  literal: ${description.suggestions.literal}`,
-    `  ${amountLabel}: ${description.suggestions[amountLabel]}`,
+    `  ${amountLabel}: ${description.suggestions.expanded}`,
     `  premium: ${description.suggestions.premium}`,
   ].join('\n')
 }
