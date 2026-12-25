@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** `okcolor convert <color>` returns `evenlch()` instead of `oklch()` when `--to` is absent. Use `--to oklch` for the old output. The space argument of `convertColor()` is now optional, with the same default.
 - **Breaking:** gradients without an interpolation space get `in oklab` and extra color stops that follow Evenlab blending, instead of `in oklch`. They look different: opposite hues blend straight instead of through the hues between them. Write `in oklch` in a gradient to keep the old look.
-- The engine is written in [Blood](https://github.com/anomalyco/blood) instead of Rust. It is 2 to 4 times faster on stylesheets with colors and about as fast on those without. Building it from source needs Blood 0.0.23; installing the package does not.
+- The engine is written in [Blood](https://github.com/anomalyco/blood) instead of Rust. It is 2 to 4 times faster on stylesheets with colors and about as fast on those without. Building it from source needs Blood 0.0.23 and Clang 18; installing the package does not.
 - **Breaking:** `auditCss()` returns `legacyCount`, `hexCount` and so on instead of `legacy_count` and `hex_count`. `css` and `unique_count` are gone. The type `ScanResult` is now `CssAudit`.
 - **Breaking:** the second argument of `transformCss()` and `auditCss()` is an options object: `{ ignoreComment: 'keep' }`.
 - **Breaking:** `colorToOklch(color)` is now `convertColor(color, 'oklch')`. `convertColor()` throws a `TypeError` for an unknown space.

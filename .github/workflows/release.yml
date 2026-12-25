@@ -26,7 +26,7 @@ permissions:
 jobs:
   prepare-release:
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.bump.outputs.tag }}
     permissions:
@@ -54,7 +54,7 @@ jobs:
     name: Test
     needs: [prepare-release]
     if: always() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -65,7 +65,7 @@ jobs:
   publish-npm:
     name: Publish to npm
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -79,7 +79,7 @@ jobs:
   publish-gh:
     name: Publish to GitHub Packages
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
@@ -97,7 +97,7 @@ jobs:
     name: GitHub Release
     needs: [test, publish-npm, prepare-release]
     if: always() && (needs.prepare-release.result == 'success' || needs.prepare-release.result == 'skipped')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Determine tag

@@ -93,4 +93,4 @@ npm run lint
 npm pack --dry-run
 ```
 
-The engine in `packages/core-wasm` is written in [Blood](https://github.com/anomalyco/blood) and compiles to WebAssembly. Building it needs Blood 0.0.23 on `PATH`, in `~/.blood/bin`, or named by the `BLOOD` variable. If `packages/core-wasm/build/okcolor.wasm` already exists, `npm run build -- --skip-wasm` builds the rest without Blood.
+The engine in `packages/core-wasm` is written in [Blood](https://github.com/anomalyco/blood) and compiles to WebAssembly. Building it needs Blood 0.0.23 on `PATH`, in `~/.blood/bin`, or named by the `BLOOD` variable, plus Clang and LLD 18. If `packages/core-wasm/build/okcolor.wasm` already exists, `npm run build -- --skip-wasm` builds the rest without Blood.

@@ -1,5 +1,5 @@
 name: Set up okcolor
-description: Installs Node, the npm dependencies and, on Linux, the Blood compiler for the engine
+description: Installs Node, the npm dependencies and, on Linux, the Blood compiler. Building the engine also needs Clang 18, so use ubuntu-24.04
 inputs:
   registry-url:
     description: npm registry to publish to
@@ -28,3 +28,7 @@ runs:
         mkdir -p "$RUNNER_TEMP/blood"
         tar xzf "$archive" -C "$RUNNER_TEMP/blood"
         echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+    - name: Install LLD 18
+      if: runner.os == 'Linux'
+      shell: bash
+      run: command -v wasm-ld-18 || (sudo apt-get update -q && sudo apt-get install -yq clang-18 lld-18)

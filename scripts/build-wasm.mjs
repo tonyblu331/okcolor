@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 
 const VERSION = '0.0.23'
+const CLANG = 18
 const MAX_BYTES = 100_000
 
 const root = resolve(import.meta.dirname, '..')
@@ -29,9 +30,20 @@ try {
 // Blood changes between releases, so another version may reject or miscompile the engine.
 if (version !== VERSION) console.warn(`Built with Blood ${version}. The engine is tested with ${VERSION}.`)
 
+// Blood compiles through the machine's Clang, whose version changes the size and speed of the engine.
+const env = { BLOOD_CC: `clang-${CLANG}`, BLOOD_WASM_LD: `wasm-ld-${CLANG}`, ...process.env }
+for (const tool of [env.BLOOD_CC, env.BLOOD_WASM_LD]) {
+  try {
+    execFileSync(tool, ['--version'], { stdio: 'ignore' })
+  } catch {
+    console.error(`Building the engine needs ${tool}. Install Clang and LLD ${CLANG}, or set BLOOD_CC and BLOOD_WASM_LD.`)
+    process.exit(1)
+  }
+}
+
 mkdirSync(build, { recursive: true })
 const target = ['--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '-o', raw]
-execFileSync(blood, ['build', 'okcolor.wasm.root', ...target], { cwd: engine, stdio: 'inherit' })
+execFileSync(blood, ['build', 'okcolor.wasm.root', ...target], { cwd: engine, env, stdio: 'inherit' })
 const wasmOpt = resolve(root, 'node_modules/binaryen/bin/wasm-opt')
 execFileSync(process.execPath, [wasmOpt, '-O3', '--all-features', raw, '-o', small], { stdio: 'inherit' })
 

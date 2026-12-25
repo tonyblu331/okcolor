@@ -6,7 +6,7 @@ Thanks for your interest in contributing to okcolor!
 
 You need:
 - [Node.js](https://nodejs.org/) >= 22.18 (the published package runs on 18)
-- [Blood](https://github.com/anomalyco/blood) 0.0.23, for the engine
+- [Blood](https://github.com/anomalyco/blood) 0.0.23, Clang 18 and LLD 18, for the engine
 
 ```bash
 # Install dependencies
